@@ -165,6 +165,12 @@ fn param_group_label(name: &str) -> &str {
     name.split('_').next().unwrap_or(name)
 }
 
+/// Active-module row marker: deep-green tint fill (state visible at a
+/// glance). Painted before the selection pill so selected rows layer both.
+fn p_state_fill(painter: &egui::Painter, rect: Rect, accent: Color32) {
+    painter.rect_filled(rect, CornerRadius::same(8), theme::with_alpha(accent, 0.10));
+}
+
 /// Truncate a label with an ellipsis so it fits `max_w` pixels at the given
 /// font (rack rows keep name + latency badge on one line).
 fn truncate_to_width(
@@ -718,13 +724,13 @@ fn render_rack_panel(
     ui.label(theme::eyebrow("Effect Rack"));
     ui.add_space(4.0);
 
-    // Rows stretch to fill the card exactly at the default zoom: the module
-    // count shares the card content height minus the header block (top gap +
-    // eyebrow + spacing + rounding safety). Clamped so zoomed-in text
-    // scrolls instead of squashing, and zoomed-out text still fits its rows.
-    let region_h = (card_content_h - 34.0).max(200.0);
-    let pitch = (region_h / crate::MODULE_COUNT as f32).clamp(ROW_HEIGHT + 2.0, 76.0);
-    let row_h = (pitch - 2.0).max(28.0 * theme::font_zoom());
+    // Rows stretch to fill the card at ANY zoom: the module count shares
+    // the card content height minus the header block. The pitch always
+    // divides evenly (no scrollbar — the list never overflows); the floor
+    // keeps rows readable at high zoom where the whole list compresses.
+    let region_h = (card_content_h - 40.0).max(200.0);
+    let pitch = (region_h / crate::MODULE_COUNT as f32).clamp(44.0, 96.0);
+    let row_h = pitch - 2.0;
 
     // Snapshot order once per frame (clone under lock, drop lock immediately).
     let order_snapshot = state.order.lock().clone();
@@ -806,6 +812,7 @@ fn render_rack_panel(
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, |ui| {
             // ── T4: Drag-edge auto-scroll (MUST run on the ScrollArea's own
             // child ui — calling scroll_with_delta on the outer ui has no
@@ -861,6 +868,12 @@ fn render_rack_panel(
                 if pending_scroll_to_pos == Some(pos) {
                     ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
                     pending_scroll_to_pos = None; // consume once
+                }
+
+                // Active-module state marker: a deep-green tinted fill over
+                // the whole row (the LED alone was too subtle).
+                if is_active {
+                    p_state_fill(ui.painter(), row_rect, pal().accent);
                 }
 
                 // ── Selected pill: accent 13% fill + neon edge on top ────
@@ -1257,7 +1270,11 @@ fn render_param_panel(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut Edito
                     ui.add_space(2.0);
                     let group = param_group_label(&name);
                     last_header = Some(humanize_name(&group));
-                    ui.label(theme::eyebrow_raw(last_header.as_deref().unwrap_or("")));
+                    ui.label(
+                        RichText::new(last_header.as_deref().unwrap_or(""))
+                            .font(theme::sans_semibold(11.0))
+                            .color(p.text_secondary),
+                    );
                     prev_nesting = nesting;
                 }
 
@@ -1267,8 +1284,8 @@ fn render_param_panel(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut Edito
                 if Some(&label_text) != last_header.as_ref() {
                     ui.label(
                         RichText::new(label_text)
-                            .font(theme::body(14.5))
-                            .color(p.text_secondary),
+                            .font(theme::sans_medium(14.5))
+                            .color(p.text_primary),
                     );
                 }
                 // Only the first row of a group can share the header's word.

@@ -184,7 +184,7 @@ pub fn param_slider(
         };
         if b - a > 0.5 {
             let fill_rect = Rect::from_min_max(Pos2::new(a, track_rect.top()), Pos2::new(b, track_rect.bottom()));
-            paint::gradient_band(painter, fill_rect, p.grad_a, p.grad_b);
+            painter.rect_filled(fill_rect, TRACK_HEIGHT * 0.5, p.accent);
         }
 
         // Handle — grab affordance on the rail
