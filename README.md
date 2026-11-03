@@ -1,5 +1,6 @@
 # AkiFX
 
+[![Website](https://img.shields.io/badge/site-akiromusic.github.io-6D82FF)](https://akiromusic.github.io/AkiFX/)
 **A free, open-source all-in-one effects rack for your DAW** — 11 core effect modules consolidated into a single VST3/CLAP plugin with one chain, one interface.
 
 AkiFX unifies the core effects of two well-known open-source projects into a single instrument-grade effect chain: **[SpectralSuite](https://github.com/andrewreeman/SpectralSuite)** by Andrew Reeman (a C++/JUCE spectral processing suite) and the **[nih-plug](https://github.com/robbert-vdh/nih-plug)** framework's official plugin collection by Robbert van der Helm. Every module has been calibrated against its upstream source so that, at default settings, it sounds like the original.
