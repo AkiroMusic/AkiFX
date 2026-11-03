@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en" data-pack="aurora">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AkiFX — One plugin, 11 effects</title>
+<meta name="description" content="A free, open-source all-in-one effects rack for your DAW — 11 core effect modules consolidated into a single VST3/CLAP plugin with one chain, one interface.">
+<meta property="og:title" content="AkiFX — One plugin, 11 effects">
+<meta property="og:description" content="A free, open-source all-in-one effects rack for your DAW — 11 core effect modules consolidated into a single VST3/CLAP plugin with one chain, one interface.">
+<meta property="og:url" content="https://akiromusic.github.io/AkiFX/">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=IBM+Plex+Mono:wght@400;600&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="aurora-bg"></div>
+<div class="aurora-sweep"></div>
+<div class="star-field"></div>
+<div class="noise-overlay"></div>
+
+<header class="site-nav material-frosted">
+  <a class="brand" href="#"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>AkiFX</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#details">Details</a>
+    <a href="https://github.com/AkiroMusic/AkiFX" class="nav-keep">GitHub ↗</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <div class="hero-card panel-contrast material-film flow-nebula spring-in">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Effects Rack Plugin · VST3 / CLAP / Standalone</div>
+      <h1>Aki<span class="grad-text">FX</span></h1>
+      <p class="tagline">A free, open-source all-in-one effects rack for your DAW — 11 core effect modules consolidated into a single VST3/CLAP plugin with one chain, one interface.</p>
+      <div class="badge-row"><span class="badge">License <b>GPL-3.0</b></span><span class="badge">Platform <b>Windows (macOS / Linux buildable)</b></span><span class="badge">Format <b>VST3 · CLAP · Standalone</b></span><span class="badge">Language <b>Rust</b></span></div>
+      <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/AkiroMusic/AkiFX/releases/latest">Download latest</a>
+          <a class="btn btn-ghost" href="https://github.com/AkiroMusic/AkiFX">Source code</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Features</div>
+      <h2>What it does</h2>
+      <p class="sub">AkiFX unifies the core effects of two well-known open-source projects — Andrew Reeman&#x27;s SpectralSuite and the nih-plug framework&#x27;s official plugin collection — into a single instrument-grade effect chain. Every module is calibrated against its upstream source so that, at default settings, it sounds like the original. The DSP is pure Rust and real-time safe on the audio thread.</p>
+    </div>
+    <div class="feature-grid">
+          <article class="feature-card material-liquid double-bezel spring-in wide" style="animation-delay:80ms"><div class="f-icon">🎛️</div><h3>One plugin, 11 effects</h3><p>Spectral processors, saturation, dynamics, a resonance sweep, glitch and mastering tools in one insert slot.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:140ms"><div class="f-icon">🔀</div><h3>Free module ordering</h3><p>Drag-and-drop the processing chain in real time; reorderings persist with your project.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:200ms"><div class="f-icon">⏻</div><h3>Per-module power switches</h3><p>Bypassed modules are skipped entirely (zero CPU) with a bit-identical passthrough guarantee; power states are saved with the session.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:260ms"><div class="f-icon">📈</div><h3>Spectrum view &amp; metering</h3><p>The Spectral Compressor draws its live input spectrum with the threshold curve overlaid on a labeled log-frequency grid; stereo peak meters (−60…+6 dBFS) with clip latch.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:320ms"><div class="f-icon">⏱️</div><h3>Correct plug-in delay compensation</h3><p>Algorithmic latency is reported to the host and updates within the same processing block whenever it changes — no manual compensation required.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:380ms"><div class="f-icon">🎹</div><h3>Full MIDI support</h3><p>Notes, CC, pitch bend, polyphonic pressure and per-note expression are broadcast to every enabled module.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:440ms"><div class="f-icon">⚡</div><h3>Real-time safe</h3><p>No heap allocations, no panics and no unbounded waits on the audio thread.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:500ms"><div class="f-icon">🧊</div><h3>Aurora Glass design language</h3><p>Aurora backdrop, glass cards, gradient-ramp controls and a three-typeface system (Plus Jakarta Sans · Fraunces · IBM Plex Mono, all OFL).</p></article>
+    </div>
+  </section>
+
+  
+
+  <section class="block" id="details">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Details</div>
+      <h2>The modules</h2>
+    </div>
+    <div class="detail-card material-liquid double-bezel"><table class="detail-table"><thead><tr><th>#</th><th>Module</th><th>Origin</th><th>Description</th></tr></thead><tbody><tr><td>1</td><td>Sine Generator</td><td>nih-plug sine</td><td>MIDI-triggered sine source with velocity/pressure gain control and anti-click envelopes</td></tr><tr><td>2</td><td>Soft Vacuum</td><td>nih-plug soft_vacuum (Airwindows Hard Vacuum)</td><td>Multi-stage diode-bridge saturator with up to 16× Lanczos3 oversampling</td></tr><tr><td>3</td><td>Crisp</td><td>nih-plug crisp</td><td>Noise ring-modulation high-frequency exciter</td></tr><tr><td>4</td><td>Spectral Gate</td><td>SpectralSuite</td><td>Frequency-domain gate with energy-weighted band retention and threshold tilt</td></tr><tr><td>5</td><td>Frequency Shift</td><td>SpectralSuite</td><td>Uniform bin shift and spectral scaling for metallic, inharmonic textures</td></tr><tr><td>6</td><td>Spectral Compressor</td><td>nih-plug spectral_compressor</td><td>Up to 16384 bands of independent upward/downward compression, live spectrum + threshold curve view</td></tr><tr><td>7</td><td>Crossover</td><td>nih-plug crossover</td><td>Linkwitz-Riley 24 dB/oct 2–5-band splitter with phase compensation and per-band gains</td></tr><tr><td>8</td><td>Diopser</td><td>nih-plug diopser</td><td>Up to 512 cascaded all-pass filters — a phase-rotation resonance sweep</td></tr><tr><td>9</td><td>Buffr Glitch</td><td>nih-plug buffr_glitch</td><td>MIDI-triggered buffer repeats/stutter with 8 voices and per-note volume automation</td></tr><tr><td>10</td><td>Gain</td><td>nih-plug gain</td><td>Clean ±30 dB gain stage with click-free smoothing</td></tr><tr><td>11</td><td>Safety Limiter</td><td>nih-plug safety_limiter</td><td>The fuse: over-threshold or NaN/Inf triggers a SOS Morse-code alarm</td></tr></tbody></table></div>
+  </section>
+
+  <section class="block" id="quick-start">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Quick Start</div>
+      <h2>Build and load</h2>
+    </div>
+    <div class="qs-grid">
+      <div class="qs-steps material-liquid double-bezel spring-in">
+        <ol><li><b>Clone and build</b> from source (Rust stable + MSVC on Windows; the first build fetches nih-plug at the pinned revision).</li><li><b>Install</b>: copy <b>AkiFX.vst3</b> or <b>AkiFX.clap</b> from target/bundled/ into your system plug-in folder — or run <b>AkiFX.exe</b> standalone, no DAW required.</li><li>Load <b>AkiFX</b> on a track — all modules start bypassed, so the plugin is a straight wire.</li><li>Click the rack <b>LEDs</b> to enable modules, and drag the handles on the left of each row to reorder the chain in real time.</li><li>Use <b>GLOBAL BYPASS</b> to A/B the whole chain and watch the peak meters — hearing SOS Morse code means the Safety Limiter caught clipping upstream.</li></ol>
+      </div>
+      <div class="code-card panel-contrast spring-in" style="animation-delay:80ms">
+        <div class="code-title"><span class="dot"></span>shell — build from source</div>
+        <pre>git clone https://github.com/AkiroMusic/AkiFX.git
+cd AkiFX
+cargo xtask bundle akifx --release
+
+# Artifacts land in target/bundled/
+# VST3  AkiFX.vst3  -&gt; C:\Program Files\Common Files\VST3 (Windows)
+#                      /Library/Audio/Plug-Ins/VST3 (macOS)
+# CLAP  AkiFX.clap  -&gt; C:\Program Files\Common Files\CLAP
+# Test: cargo test -p akifx</pre>
+      </div>
+    </div>
+  </section>
+
+  
+
+  <div class="hairline"></div>
+
+  <section class="block i18n-cn" id="中文" lang="zh-CN">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>效果器机架插件 · VST3 / CLAP / 独立运行</div>
+      <h2>项目简介</h2>
+      <p class="sub">AkiFX 将两个知名开源项目的核心效果——Andrew Reeman 的 SpectralSuite 与 nih-plug 框架的官方插件集——整合到一条乐器级效果链中。所有模块均对照上游源码校准，默认参数下与原版插件听感一致。DSP 为纯 Rust，音频线程实时安全。</p>
+    </div>
+    <div class="feature-grid">
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:80ms"><div class="f-icon">🎛️</div><h3>一个插件，11 个效果</h3><p>频谱处理、饱和、动态、共鸣扫频、故障与母带工具，只占一个插入槽位。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:140ms"><div class="f-icon">🔀</div><h3>模块顺序自由</h3><p>实时拖拽重排处理链，顺序随工程保存。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:200ms"><div class="f-icon">⏻</div><h3>逐模块电源开关</h3><p>旁路模块完全跳过（零 CPU），保证位一致直通；开关状态随工程持久化。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:260ms"><div class="f-icon">📈</div><h3>频谱视图与输出表</h3><p>Spectral Compressor 在带标注的对数频率网格上实时绘制输入频谱与门限曲线；立体声峰值表 −60…+6 dBFS，带过载锁存。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:320ms"><div class="f-icon">⏱️</div><h3>正确的自动延迟补偿</h3><p>算法延迟动态上报宿主，变化时同一处理块内更新——无需手动补偿。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:380ms"><div class="f-icon">🎹</div><h3>完整 MIDI 支持</h3><p>音符、CC、弯音、复音压力与逐音符表达全部广播给已启用模块。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:440ms"><div class="f-icon">⚡</div><h3>实时安全</h3><p>音频线程无堆分配、无 panic、无无限等待。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:500ms"><div class="f-icon">🧊</div><h3>Aurora Glass 设计语言</h3><p>极光幕布、玻璃卡片、坡道渐变控件、三字体系统（Plus Jakarta Sans · Fraunces · IBM Plex Mono，均为 OFL）。</p></article>
+    </div>
+    <div class="block-head" style="margin-top:var(--space-8)">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>明细</div>
+      <h2>模块一览</h2>
+    </div>
+    <div class="detail-card material-liquid double-bezel"><table class="detail-table"><thead><tr><th>#</th><th>模块</th><th>来源</th><th>说明</th></tr></thead><tbody><tr><td>1</td><td>Sine Generator</td><td>nih-plug sine</td><td>MIDI 正弦音源，力度/压力控增益，防 click 包络</td></tr><tr><td>2</td><td>Soft Vacuum</td><td>nih-plug soft_vacuum（Airwindows Hard Vacuum）</td><td>二极管桥式多级饱和，最高 16× Lanczos3 过采样</td></tr><tr><td>3</td><td>Crisp</td><td>nih-plug crisp</td><td>噪声环调高频激励器</td></tr><tr><td>4</td><td>Spectral Gate</td><td>SpectralSuite</td><td>频域门限，能量加权保留 + 门限倾斜</td></tr><tr><td>5</td><td>Frequency Shift</td><td>SpectralSuite</td><td>频谱整体搬移/缩放，金属非谐波质感</td></tr><tr><td>6</td><td>Spectral Compressor</td><td>nih-plug spectral_compressor</td><td>最多 16384 频段独立上下行压缩，实时频谱 + 门限曲线视图</td></tr><tr><td>7</td><td>Crossover</td><td>nih-plug crossover</td><td>LR4 24 dB/oct 2–5 段分频 + 相位补偿与频段增益</td></tr><tr><td>8</td><td>Diopser</td><td>nih-plug diopser</td><td>最多 512 级全通共鸣扫频</td></tr><tr><td>9</td><td>Buffr Glitch</td><td>nih-plug buffr_glitch</td><td>MIDI 触发缓冲口吃，8 复音 + 逐音符音量</td></tr><tr><td>10</td><td>Gain</td><td>nih-plug gain</td><td>±30 dB 纯净增益，无 click 平滑</td></tr><tr><td>11</td><td>Safety Limiter</td><td>nih-plug safety_limiter</td><td>保险丝：超阈值或 NaN/Inf 播报 SOS 摩尔斯电码警报</td></tr></tbody></table></div>
+    <div class="qs-grid" style="margin-top:var(--space-8)">
+      <div class="qs-steps material-liquid double-bezel spring-in">
+        <ol><li><b>克隆并从源码构建</b>（Windows 需 Rust stable + MSVC；首次构建会拉取锁定版本的 nih-plug）。</li><li><b>安装</b>：把 target/bundled/ 中的 <b>AkiFX.vst3</b> 或 <b>AkiFX.clap</b> 复制到系统插件目录——或直接运行 <b>AkiFX.exe</b> 独立版，无需宿主。</li><li>在音轨上加载 <b>AkiFX</b>——所有模块默认旁路，插件等价于直通线。</li><li>点击机架 <b>LED</b> 点亮模块，拖拽每行左侧把手实时重排处理链。</li><li>用 <b>GLOBAL BYPASS</b> 一键对比整条链，峰值表监视电平——听到 SOS 摩尔斯电码，说明 Safety Limiter 捕获到上游削波。</li></ol>
+      </div>
+      <div class="code-card panel-contrast spring-in" style="animation-delay:80ms">
+        <div class="code-title"><span class="dot"></span>shell — build from source</div>
+        <pre>git clone https://github.com/AkiroMusic/AkiFX.git
+cd AkiFX
+cargo xtask bundle akifx --release
+
+# Artifacts land in target/bundled/
+# VST3  AkiFX.vst3  -&gt; C:\Program Files\Common Files\VST3 (Windows)
+#                      /Library/Audio/Plug-Ins/VST3 (macOS)
+# CLAP  AkiFX.clap  -&gt; C:\Program Files\Common Files\CLAP
+# Test: cargo test -p akifx</pre>
+      </div>
+    </div>
+  </section>
+
+  
+
+  <footer class="site-footer">
+    <div class="footer-row material-liquid">
+      <div>
+        <a class="brand" href="#"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>AkiFX</a>
+        <p class="footer-meta" style="margin-top:var(--space-3);max-width:340px">A free, open-source all-in-one effects rack for your DAW — 11 core effect modules consolidated into a single VST3/CLAP plugin with one chain, one interface.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/AkiroMusic/AkiFX">Source code ↗</a>
+        <a href="https://github.com/AkiroMusic/AkiFX/releases/latest">Releases ↗</a>
+      </div>
+      <div class="footer-links">
+        <a href="https://akiromusic.com/">akiromusic.com ↗</a>
+        <a href="https://github.com/AkiroMusic">GitHub Profile ↗</a>
+        <a href="https://akiromusic.github.io/AkiroMusic/">All project sites ↗</a>
+      </div>
+    </div>
+    <p class="footer-meta">© 2026 Akiro · GPL-3.0 licensed. Built with the Aurora Glass design system.</p>
+  </footer>
+
+</main>
+</body>
+</html>
