@@ -3167,10 +3167,8 @@ mod tests {
 
     // ── Serialized headless UI tests ─────────────────────────────────────
 
-    static UI_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     fn ui_lock() -> std::sync::MutexGuard<'static, ()> {
-        UI_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        theme::ui_test_lock()
     }
 
     fn key_ev(key: egui::Key, pressed: bool) -> egui::Event {

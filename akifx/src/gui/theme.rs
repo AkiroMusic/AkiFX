@@ -267,6 +267,16 @@ pub fn font_zoom_pct() -> u32 {
     FONT_ZOOM_PCT.load(Ordering::Relaxed)
 }
 
+/// Serializes headless tests that read or write the process-global UI zoom.
+/// Test modules in `gui` and `gui::widgets` share this one lock: without it a
+/// parallel test that leaves the zoom at 200% changes the pixel sizes the
+/// slider harness lays out with.
+#[cfg(test)]
+pub fn ui_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Zoom-scaled size helper.
 fn zs(size: f32) -> f32 {
     size * font_zoom()
@@ -933,6 +943,8 @@ mod tests {
 
     #[test]
     fn body_font_id_uses_pjs() {
+        let _g = ui_test_lock();
+        set_font_zoom_pct(100);
         let fid = body(14.0);
         assert_eq!(fid.family, FontFamily::Name("sans".into()));
         assert_eq!(fid.size, 14.0);

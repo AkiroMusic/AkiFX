@@ -651,10 +651,14 @@ mod tests {
         value: f32,
         row_rect: Rect,
         scroll_id: Option<egui::Id>,
+        /// Shared with `gui::mod` tests: the UI zoom is a process-global.
+        _zoom_guard: std::sync::MutexGuard<'static, ()>,
     }
 
     impl SliderHarness {
         fn new() -> Self {
+            let guard = crate::gui::theme::ui_test_lock();
+            crate::gui::theme::set_font_zoom_pct(100);
             let ctx = egui::Context::default();
             crate::gui::theme::load_test_fonts(&ctx);
             Self {
@@ -663,6 +667,7 @@ mod tests {
                 value: 0.5,
                 row_rect: Rect::NOTHING,
                 scroll_id: None,
+                _zoom_guard: guard,
             }
         }
 
