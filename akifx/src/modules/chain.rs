@@ -3,8 +3,17 @@
 //! The chain supports runtime-reorderable module processing via [`SharedOrder`].
 //! A `SharedOrder` is an `Arc<Mutex<Vec<usize>>>` shared between the audio thread
 //! (which reads the order during processing) and the GUI/init thread (which writes
-//! new orders via [`ModuleChain::set_order`]). The mutex hold time on the audio
-//! thread is limited to cloning a `Vec<usize>` — microseconds.
+//! new orders via [`ModuleChain::set_order`]). On the audio thread the lock is
+//! held only for an allocation-free slice comparison against the cached order;
+//! the cache is refreshed in place (bounded capacity, no reallocation) only when
+//! the GUI actually changed the order.
+//!
+//! # Bypass edges
+//!
+//! The chain tracks each module's previous bypass state. A `true → false` edge
+//! (module re-enabled) calls [`AkiFxModule::reset()`] before the module processes
+//! its first block again, so stale internal delay buffers (STFT overlap-add
+//! rings, dry/wet delay lines) from before the bypass cannot replay old audio.
 
 use super::AkiFxModule;
 
@@ -36,6 +45,10 @@ pub struct ModuleChain {
     /// when the shared order actually differs, so steady-state processing
     /// performs a lock + element-wise compare instead of a Vec clone.
     cached_order: Vec<usize>,
+    /// Per-module bypass state observed on the previous processed block.
+    /// Used to detect `true → false` edges (module re-enabled) and reset the
+    /// module before it processes again.
+    prev_bypassed: Vec<bool>,
 }
 
 impl ModuleChain {
@@ -45,6 +58,7 @@ impl ModuleChain {
             modules: Vec::new(),
             order: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             cached_order: Vec::new(),
+            prev_bypassed: Vec::new(),
         }
     }
 
@@ -53,11 +67,13 @@ impl ModuleChain {
     /// Processing order matches insertion order: the first module pushed
     /// processes audio first (when using the identity permutation).
     pub fn push(&mut self, module: Box<dyn AkiFxModule>) {
+        let bypassed = module.is_bypassed();
         self.modules.push(module);
         // Extend identity order to include the new module.
         let idx = self.modules.len() - 1;
         self.order.lock().push(idx);
         self.cached_order.push(idx);
+        self.prev_bypassed.push(bypassed);
     }
 
     /// Replace the processing order.
@@ -120,6 +136,9 @@ impl ModuleChain {
             if shared.len() != self.cached_order.len()
                 || shared.iter().ne(self.cached_order.iter())
             {
+                // Refresh in place within the already-reserved capacity (the
+                // chain length is fixed after construction), so this stays
+                // allocation-free on the audio thread.
                 self.cached_order.clear();
                 self.cached_order.extend_from_slice(&shared);
             }
@@ -128,8 +147,16 @@ impl ModuleChain {
         for &idx in &self.cached_order {
             // Defensive: skip invalid indices.
             if let Some(module) = self.modules.get_mut(idx) {
-                if !module.is_bypassed() {
+                let bypassed = module.is_bypassed();
+                if !bypassed {
+                    // Re-enable edge: clear stale buffers before processing.
+                    if self.prev_bypassed.get(idx).copied().unwrap_or(false) {
+                        module.reset();
+                    }
                     module.process_with_midi(left, right, note_events);
+                }
+                if let Some(prev) = self.prev_bypassed.get_mut(idx) {
+                    *prev = bypassed;
                 }
             }
         }
@@ -139,12 +166,22 @@ impl ModuleChain {
     ///
     /// For series-cascaded modules, the total latency is the *sum* of
     /// individual latencies: each module's latency adds to the pipeline
-    /// delay. The spectral modules each contribute fft (2048) + hop (512),
-    /// so this equals 2560 per powered spectral module and 0 when bypassed.
+    /// delay. The spectral STFT modules (Spectral Gate, Frequency Shift)
+    /// each report their true signal delay of one FFT frame (2048 samples),
+    /// and the Spectral Compressor reports its current window length
+    /// (default 2048); bypassed modules contribute 0.
     pub fn latency_samples(&self) -> u64 {
-        // Sum under the lock (no clone/allocation; the lock is uncontended
-        // in practice and held for a handful of atomic loads).
-        let order = self.order.lock();
+        // Use the same lock-free-after-refresh cached order as processing so
+        // the latency report and the actual processing order never disagree.
+        // The lock is held only for the allocation-free comparison.
+        let shared = self.order.lock();
+        let order: &[usize] = if shared.len() == self.cached_order.len()
+            && shared.iter().eq(self.cached_order.iter())
+        {
+            &self.cached_order
+        } else {
+            &shared
+        };
         order
             .iter()
             .filter_map(|&idx| self.modules.get(idx))
@@ -153,10 +190,15 @@ impl ModuleChain {
             .sum()
     }
 
-    /// Call `initialize()` on every module in the chain.
+    /// Call `initialize()` on every module in the chain. Also resyncs the
+    /// bypass-edge tracker to the current bypass flags (modules may have
+    /// been toggled while the chain was not processing).
     pub fn initialize_all(&mut self, sample_rate: f32, max_block_size: usize) {
         for module in self.modules.iter_mut() {
             module.initialize(sample_rate, max_block_size);
+        }
+        for (prev, module) in self.prev_bypassed.iter_mut().zip(self.modules.iter()) {
+            *prev = module.is_bypassed();
         }
     }
 
@@ -164,6 +206,19 @@ impl ModuleChain {
     pub fn reset_all(&mut self) {
         for module in self.modules.iter_mut() {
             module.reset();
+        }
+        for (prev, module) in self.prev_bypassed.iter_mut().zip(self.modules.iter()) {
+            *prev = module.is_bypassed();
+        }
+    }
+
+    /// Resynchronise the bypass-edge tracker with the modules' current
+    /// bypass flags without resetting anything. Call after bulk-applying
+    /// bypass state (e.g. persisted module enable flags in `initialize()`)
+    /// so the next processed block is not mistaken for a re-enable edge.
+    pub fn sync_bypass_state(&mut self) {
+        for (prev, module) in self.prev_bypassed.iter_mut().zip(self.modules.iter()) {
+            *prev = module.is_bypassed();
         }
     }
 
@@ -433,6 +488,76 @@ mod tests {
             .bypass_flag()
             .store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(chain.latency_samples(), 2148);
+    }
+
+    /// Tracks `reset()` calls so bypass-edge resets can be asserted.
+    struct ResetRecorder {
+        resets: Arc<AtomicUsize>,
+        params: DummyParams,
+        bypass: Arc<AtomicBool>,
+    }
+
+    impl AkiFxModule for ResetRecorder {
+        fn name(&self) -> &'static str {
+            "ResetRecorder"
+        }
+        fn params(&self) -> &dyn Params {
+            &self.params
+        }
+        fn bypass_flag(&self) -> &Arc<AtomicBool> {
+            &self.bypass
+        }
+        fn initialize(&mut self, _: f32, _: usize) {}
+        fn reset(&mut self) {
+            self.resets.fetch_add(1, Ordering::SeqCst);
+        }
+        fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
+    }
+
+    /// true → false bypass edge resets the module exactly once before it
+    /// processes again; steady active/bypassed blocks do not reset.
+    #[test]
+    fn bypass_reenable_resets_module_once() {
+        let resets = Arc::new(AtomicUsize::new(0));
+        let mut chain = ModuleChain::new();
+        chain.push(Box::new(ResetRecorder {
+            resets: resets.clone(),
+            params: DummyParams::default(),
+            bypass: Arc::new(AtomicBool::new(false)),
+        }));
+        let mut l = [0.0f32; 4];
+        let mut r = [0.0f32; 4];
+
+        // Steady active: no resets.
+        chain.process(&mut l, &mut r);
+        chain.process(&mut l, &mut r);
+        assert_eq!(resets.load(Ordering::SeqCst), 0);
+
+        // Bypass: skipped, no reset.
+        chain.modules()[0].bypass_flag().store(true, Ordering::SeqCst);
+        chain.process(&mut l, &mut r);
+        assert_eq!(resets.load(Ordering::SeqCst), 0);
+
+        // Re-enable: exactly one reset on the true → false edge.
+        chain.modules()[0].bypass_flag().store(false, Ordering::SeqCst);
+        chain.process(&mut l, &mut r);
+        assert_eq!(resets.load(Ordering::SeqCst), 1);
+        chain.process(&mut l, &mut r);
+        assert_eq!(resets.load(Ordering::SeqCst), 1, "no reset on steady active blocks");
+    }
+
+    /// `latency_samples()` follows the live shared order (as processing
+    /// does), not a stale copy.
+    #[test]
+    fn latency_uses_current_shared_order() {
+        let mut chain = ModuleChain::new();
+        chain.push(Box::new(LatencyModule::new(100)));
+        chain.push(Box::new(LatencyModule::new(200)));
+        chain.set_order(vec![1, 0]);
+        let mut l = [0.0f32; 4];
+        let mut r = [0.0f32; 4];
+        chain.process(&mut l, &mut r);
+        assert_eq!(chain.latency_samples(), 300);
     }
 
     #[test]

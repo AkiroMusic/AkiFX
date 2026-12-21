@@ -161,19 +161,10 @@ impl AllPassCascade {
 ///
 /// Splits a mono signal into up to 5 bands. Each band is phase-aligned
 /// so the sum of all bands reproduces the original signal when gains are 0 dB.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct IirCrossover {
     crossovers: [Crossover; MAX_BANDS - 1],
     all_passes: AllPassCascade,
-}
-
-impl Default for IirCrossover {
-    fn default() -> Self {
-        Self {
-            crossovers: Default::default(),
-            all_passes: Default::default(),
-        }
-    }
 }
 
 impl IirCrossover {

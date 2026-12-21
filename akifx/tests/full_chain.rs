@@ -96,54 +96,91 @@ fn master_gain_minus_6db_halves_amplitude() {
 fn no_nan_through_active_chain_with_noise() {
     let (mut chain, _params) = build_chain();
 
-    // T2: defaults all-off — enable every module for the active-chain test.
-    for module in chain.modules_mut().iter_mut() {
-        module.set_bypass(false);
+    // Defaults all-off — enable every effect module EXCEPT Sine Generator
+    // (module 0): with no MIDI notes it would overwrite the test signal with
+    // silence, making this assertion vacuous.
+    for (idx, module) in chain.modules_mut().iter_mut().enumerate() {
+        module.set_bypass(idx == 0);
     }
 
     // Initialize all modules before processing (required for modules with internal buffers)
     chain.initialize_all(44100.0, 512);
 
-    // All modules active with default params (neutral-ish settings)
+    // All active modules with default params, run for 40 blocks (20 480
+    // samples) — well past the full-chain latency (6149) so steady-state
+    // output is exercised.
     let block_size = 512;
-    let mut left: Vec<f32> = (0..block_size)
-        .map(|i| (i as f32 * 0.1).sin() * 0.5 + (i as f32 * 0.037).cos() * 0.3)
-        .collect();
-    let mut right: Vec<f32> = (0..block_size)
-        .map(|i| (i as f32 * 0.13).sin() * 0.4 + (i as f32 * 0.041).cos() * 0.35)
-        .collect();
+    let blocks = 40;
+    let mut saw_nonzero = false;
+    let mut max_abs = 0.0f32;
+    for block in 0..blocks {
+        let offset = (block * block_size) as f32;
+        let mut left: Vec<f32> = (0..block_size)
+            .map(|i| {
+                let n = offset + i as f32;
+                (n * 0.1).sin() * 0.5 + (n * 0.037).cos() * 0.3
+            })
+            .collect();
+        let mut right: Vec<f32> = (0..block_size)
+            .map(|i| {
+                let n = offset + i as f32;
+                (n * 0.13).sin() * 0.4 + (n * 0.041).cos() * 0.35
+            })
+            .collect();
 
-    chain.process(&mut left, &mut right);
+        chain.process(&mut left, &mut right);
 
-    for (i, sample) in left.iter().enumerate() {
-        assert!(
-            !sample.is_nan(),
-            "Left sample {i} is NaN through active chain"
-        );
+        for (i, sample) in left.iter().enumerate() {
+            assert!(
+                !sample.is_nan() && sample.is_finite(),
+                "Left sample {i} is non-finite through active chain"
+            );
+            if sample.abs() > max_abs {
+                max_abs = sample.abs();
+            }
+            if *sample != 0.0 {
+                saw_nonzero = true;
+            }
+        }
+        for (i, sample) in right.iter().enumerate() {
+            assert!(
+                !sample.is_nan() && sample.is_finite(),
+                "Right sample {i} is non-finite through active chain"
+            );
+            if sample.abs() > max_abs {
+                max_abs = sample.abs();
+            }
+            if *sample != 0.0 {
+                saw_nonzero = true;
+            }
+        }
     }
-    for (i, sample) in right.iter().enumerate() {
-        assert!(
-            !sample.is_nan(),
-            "Right sample {i} is NaN through active chain"
-        );
-    }
+    assert!(
+        saw_nonzero && max_abs > 1e-6,
+        "active chain output was silent (max abs {max_abs}) — test would pass vacuously"
+    );
 }
 
 #[test]
 fn latency_sums_non_bypassed_modules() {
     let (mut chain, _params) = build_chain();
 
-    // T2: defaults all-off — enable all modules so latency is measurable.
+    // Defaults all-off. Enable every module first: the panel's PDC badge
+    // shows 0 for the default all-bypassed chain, so the enabled state is
+    // what makes the sum measurable.
     for module in chain.modules_mut().iter_mut() {
         module.set_bypass(false);
     }
+    chain.initialize_all(44100.0, 512);
 
-    // The spectral modules each contribute fft (2048) + hop (512) latency;
-    // latency is the sum over non-bypassed modules.
+    // Exact full-chain latency: Soft Vacuum default 2× oversampling (5)
+    // + Spectral Gate (2048) + Frequency Shift (2048)
+    // + Spectral Compressor (default window 2048) = 6149 samples.
+    // All other modules report 0.
     let latency = chain.latency_samples();
-    assert!(
-        latency >= 2048,
-        "Expected chain latency >= 2048 (spectral modules), got {latency}"
+    assert_eq!(
+        latency, 6149,
+        "fully enabled chain latency must be 5 + 2048 + 2048 + 2048 = 6149, got {latency}"
     );
 }
 

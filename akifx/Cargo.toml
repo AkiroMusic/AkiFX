@@ -1,7 +1,8 @@
 [package]
 name = "akifx"
-version = "0.4.0"
+version = "1.0.0"
 edition = "2021"
+rust-version = "1.88"
 authors = ["Akiro"]
 license = "GPL-3.0"
 description = "All-in-one FX suite integrating SpectralSuite & NIH-plug plugins"

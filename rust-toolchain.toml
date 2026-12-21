@@ -1,0 +1,6 @@
+# Pinned Rust toolchain for reproducible builds and CI.
+# Local and CI both build with this exact release; bump deliberately and
+# re-verify `cargo clippy --workspace --all-targets -- -D warnings`.
+[toolchain]
+channel = "1.96.1"
+components = ["rustfmt", "clippy"]

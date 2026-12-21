@@ -31,10 +31,6 @@ use nih_plug::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-// ── Constants ──────────────────────────────────────────────────────────────
-
-/// Default FFT size for the spectral engine.
-
 // ── Parameters ─────────────────────────────────────────────────────────────
 
 /// Concrete parameter struct for the FrequencyShift module.
@@ -121,11 +117,12 @@ impl FrequencyShiftModule {
         Self::new(params, bypass)
     }
 
-    /// Size the callback scratch to the bin count.
+    /// Size the callback scratch to the bin count. Pre-allocated in
+    /// `initialize()`, so in steady state this is a no-op.
     fn ensure_scratch(&mut self) {
         let num_bins = SPECTRAL_FFT_SIZE / 2;
         if self.scratch_polar.len() != num_bins {
-            self.scratch_polar = vec![Polar::new(0.0, 0.0); num_bins];
+            self.scratch_polar.resize(num_bins, Polar::new(0.0, 0.0));
         }
     }
 }
@@ -143,9 +140,9 @@ impl AkiFxModule for FrequencyShiftModule {
         &self.bypass
     }
 
-    fn initialize(&mut self, sample_rate: f32, _max_block_size: usize) {
+    fn initialize(&mut self, sample_rate: f32, max_block_size: usize) {
         self.sample_rate = sample_rate;
-        self.core.build_engine();
+        self.core.initialize(max_block_size);
         self.ensure_scratch();
     }
 
@@ -225,10 +222,10 @@ fn frequency_shift_callback(
     // Step 1: Scale transformation (if scale is non-zero)
     // out[floor(i * scale)] = in[i] for all i where newIndex < numBins
     if !scale_is_zero {
-        for i in 0..num_bins {
+        for (i, bin) in polar.iter().enumerate().take(num_bins) {
             let new_index = (i as f32 * scale) as usize;
             if new_index < num_bins {
-                tmp[new_index] = polar[i];
+                tmp[new_index] = *bin;
             }
         }
     }
@@ -236,10 +233,10 @@ fn frequency_shift_callback(
     // Step 2: Shift transformation (if bin_shift != 0)
     // out[i + binShift] = in[i] for i in [shiftStart, shiftEnd)
     if bin_shift != 0 {
-        for i in shift_start..shift_end {
+        for (i, bin) in polar.iter().enumerate().take(shift_end).skip(shift_start) {
             let dest = (i as i32 + bin_shift) as usize;
             if dest < num_bins {
-                tmp[dest] = polar[i];
+                tmp[dest] = *bin;
             }
         }
     }
@@ -362,16 +359,13 @@ mod tests {
 
         // With shift=0 and scale=1.0, the spectral callback is effectively identity
         // (scale copies all bins to same position, shift=0 does nothing).
-        // Output should track input delayed by latency.
-        let latency = module.latency_samples() as usize;
+        // Output should track input delayed by the reported latency (the
+        // true signal delay: one FFT frame).
+        let true_delay = module.latency_samples() as usize;
 
         // Find peak in output near where the input impulse should appear.
         // The double-Hann STFT spreads an impulse across overlapping frames,
-        // so search a window one hop wide around the reported latency.
-        let hop = SPECTRAL_FFT_SIZE / 4;
-        // True signal delay is fft_size (reported latency minus the
-        // conservative hop the C++ plugins add).
-        let true_delay = latency - hop;
+        // so search a small window around the reported delay.
         let search_start = true_delay.saturating_sub(32);
         let search_end = (true_delay + 32).min(total);
         let output_peak = output[search_start..search_end]
@@ -615,13 +609,11 @@ mod tests {
     #[test]
     fn latency_equals_fft_size() {
         let module = make_module();
-        // fft_size + hop_size (hop = fft/4), matching the C++ plugins'
-        // reported latency.
+        // True signal delay is one FFT frame (fft_size).
         assert_eq!(
             module.latency_samples(),
-            (crate::modules::spectral_common::SPECTRAL_FFT_SIZE
-                + crate::modules::spectral_common::SPECTRAL_FFT_SIZE / 4) as u64,
-            "latency should equal FFT size + hop size"
+            crate::modules::spectral_common::SPECTRAL_FFT_SIZE as u64,
+            "latency should equal the true signal delay (FFT size)"
         );
     }
 

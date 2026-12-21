@@ -32,11 +32,18 @@ impl DryWetMixer {
     }
 
     /// Resize internal buffers for new parameters.
+    ///
+    /// The delay line never shrinks: once `initialize()` has sized it for
+    /// the largest window (`max_block_size + MAX_WINDOW_SIZE`), a runtime
+    /// window-size switch only clears it and rewinds the write position, so
+    /// no allocation happens on the audio thread.
     pub fn resize(&mut self, num_channels: usize, max_block_size: usize, max_latency: usize) {
         let delay_len = (max_block_size + max_latency).next_power_of_two();
         self.delay_line.resize_with(num_channels, Vec::new);
         for buf in &mut self.delay_line {
-            buf.resize(delay_len, 0.0);
+            if buf.len() < delay_len {
+                buf.resize(delay_len, 0.0);
+            }
             buf.fill(0.0);
         }
         self.next_write_position = 0;
@@ -240,9 +247,9 @@ mod tests {
         let mut wet_right = vec![0.0f32; 64];
         mixer.mix_in_dry(&mut wet_left, &mut wet_right, 0.0, MixingStyle::Linear, 0);
 
-        for i in 0..64 {
+        for value in wet_left.iter().take(64) {
             assert!(
-                wet_left[i].abs() < 1e-6,
+                value.abs() < 1e-6,
                 "after reset, dry signal should be zero"
             );
         }

@@ -118,6 +118,7 @@ fn resolve_param<'a>(
 }
 
 /// Id-only check used by the integrity test (no pointers touched).
+#[cfg(test)]
 fn resolve_param_plain(map: &[String], suffix: &str) -> Option<usize> {
     map.iter()
         .position(|id| id == suffix)

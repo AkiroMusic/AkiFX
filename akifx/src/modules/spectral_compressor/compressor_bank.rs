@@ -270,6 +270,12 @@ impl ThresholdParams {
     }
 }
 
+impl Default for ThresholdParams {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ── CompressorBankParams impl ──────────────────────────────────────────────
 
 impl CompressorBankParams {
@@ -310,6 +316,12 @@ impl CompressorBankParams {
                 upwards_offset,
             )),
         }
+    }
+}
+
+impl Default for CompressorBankParams {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -482,7 +494,13 @@ impl CompressorBank {
             upwards_knee_parabola_scale: Vec::with_capacity(complex_len),
             upwards_knee_parabola_intercept: Vec::with_capacity(complex_len),
 
-            envelopes: vec![Vec::with_capacity(complex_len); num_channels],
+            // Each envelope buffer is pre-allocated to `complex_len` so a
+            // runtime window-size change only resizes within capacity and
+            // never reallocates on the audio thread. (`vec![v; n]` would
+            // clone an empty Vec and lose the reserved capacity.)
+            envelopes: (0..num_channels)
+                .map(|_| Vec::with_capacity(complex_len))
+                .collect(),
             envelope_followers_timing_scale: 0.0,
 
             window_size: 0,
@@ -493,6 +511,11 @@ impl CompressorBank {
 
 
     /// Resize compressors to match the current window size.
+    ///
+    /// All vectors are pre-allocated for `max_window_size` in [`Self::new`],
+    /// so resizing between supported window sizes only changes the logical
+    /// length and never allocates. This makes it safe to call from the audio
+    /// thread when the window-size parameter changes.
     pub fn resize(&mut self, sample_rate: f32, window_size: usize) {
         let complex_len = window_size / 2 + 1;
 
@@ -544,6 +567,10 @@ impl CompressorBank {
     /// Copy the current analysis state into a spectrum snapshot for the GUI:
     /// the channel's envelope followers (input spectrum) and the downwards
     /// threshold curve, both in dB.
+    ///
+    /// Writes in place into `out`, whose vectors are pre-allocated to
+    /// [`super::analyzer::MAX_SNAPSHOT_BINS`] entries by the snapshot slots,
+    /// so this performs no heap allocation on the audio thread.
     pub fn fill_spectrum_snapshot(&self, channel_idx: usize, out: &mut SpectrumSnapshot) {
         out.sample_rate = self.sample_rate;
         out.window_size = self.window_size;
@@ -552,13 +579,15 @@ impl CompressorBank {
             .get(channel_idx)
             .map(|e| e.as_slice())
             .unwrap_or(&[]);
-        let len = envelopes.len().min(self.downwards_thresholds_db.len());
+        let len = envelopes
+            .len()
+            .min(self.downwards_thresholds_db.len())
+            .min(super::analyzer::MAX_SNAPSHOT_BINS);
         out.magnitudes_db.clear();
-        out.magnitudes_db.reserve(len);
+        out.thresholds_db.clear();
         for &magnitude in &envelopes[..len] {
             out.magnitudes_db.push(gain_to_db_fast_epsilon(magnitude));
         }
-        out.thresholds_db.clear();
         out.thresholds_db.extend_from_slice(&self.downwards_thresholds_db[..len]);
     }
 

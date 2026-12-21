@@ -5,7 +5,7 @@
 //!
 //! # Parameter
 //!
-//! - **Gain** (`#[id = "gain"]`): ±24 dB range, logarithmic smoothing (50 ms),
+//! - **Gain** (`#[id = "gain"]`): ±30 dB range, logarithmic smoothing (50 ms),
 //!   stored as linear gain internally, displayed in dB.
 
 use crate::modules::AkiFxModule;
@@ -40,7 +40,9 @@ impl GainParams {
                 FloatRange::Skewed {
                     min: util::db_to_gain(-30.0),
                     max: util::db_to_gain(30.0),
-                    factor: FloatRange::gain_skew_factor(-24.0, 24.0),
+                    // Skew matched to the ±30 dB span so 0 dB (unity gain) sits
+                    // exactly at the centre of the slider's normalized range.
+                    factor: FloatRange::gain_skew_factor(-30.0, 30.0),
                 },
             )
             .with_smoother(SmoothingStyle::Logarithmic(50.0))
@@ -155,6 +157,31 @@ mod tests {
             assert!((left[i] - l0[i]).abs() < 1e-6, "0 dB must be unity at {i}");
             assert!((right[i] - r0[i]).abs() < 1e-6, "0 dB must be unity at {i}");
         }
+    }
+
+    #[test]
+    fn zero_db_is_centered_in_normalized_range() {
+        let params = GainParams::new(0.0);
+        let range = params.gain.range();
+
+        // 0 dB (unity linear gain) must normalize to the slider centre.
+        let norm_zero_db = range.normalize(util::db_to_gain(0.0));
+        assert!(
+            (norm_zero_db - 0.5).abs() < 1e-4,
+            "0 dB must normalize to 0.5, got {norm_zero_db}"
+        );
+        // The default value sits at the centre.
+        let norm_default = params.gain.preview_normalized(params.gain.default_plain_value());
+        assert!(
+            (norm_default - 0.5).abs() < 1e-4,
+            "default gain must sit at 0.5, got {norm_default}"
+        );
+        // Normalized centre must map back to unity linear gain (0 dB).
+        let gain = range.unnormalize(0.5);
+        assert!(
+            (gain - 1.0).abs() < 1e-3,
+            "normalized 0.5 must map to unity gain (0 dB), got {gain}"
+        );
     }
 
     #[test]

@@ -8,20 +8,36 @@
 //! multi-instance-per-channel design exactly.  The host output accumulates
 //! across all instances via `+=`.
 //!
-//! ## Normalisation (faithful to C++)
+//! ## Normalisation
 //!
 //! * Forward FFT is **unscaled** (standard DFT, same as kissfft).
 //! * First `half_size` bins are multiplied by `2 / fft_size`.
 //! * `pol2Car` fills bins `0..half_size` from polar, zeros `half_size..fft_size`.
+//!   The Nyquist bin (`fft_size / 2`) is deliberately omitted from the polar
+//!   representation.
 //! * Inverse FFT is **unscaled** (rustfft default), exactly like kissfft.
-//!   No explicit `1/N` is applied — the single-sided `2/N` forward scale plus
-//!   the double analysis/synthesis window reconstructs amplitude via COLA.
 //! * The window is applied **twice** (analysis + synthesis).
+//! * After the synthesis window, each frame's output is multiplied by a
+//!   window-table-derived compensation constant
+//!   `fft_size / (overlap_count * Σw²)`. The double-windowed overlap-add
+//!   sums `overlap_count` overlapping `w²` frames; dividing by that average
+//!   makes the identity callback unity gain (previously the output was
+//!   ~1.5× / +3.5 dB for Hann at 4× overlap). The compensation acts only on
+//!   the output side: forward `2/N` scaling and the polar magnitudes the
+//!   spectral callback sees are unchanged, preserving Spectral Gate's
+//!   threshold calibration and Frequency Shift's bin mapping.
+//! * DC corrects the single-sided `2/N` convention separately: the DC bin
+//!   has no mirrored conjugate bin, so it is scaled by an extra `0.5` on
+//!   the synthesis side (`ifft_buf[0]`) to give unity steady-state DC gain.
 //!
 //! ## Deviations from C++
 //!
 //! 1. **No DC zero** — The original `m_ifftin[0] = 0.f` (line 38) is omitted
 //!    so downstream spectral modules can access the DC bin.
+//! 2. **Unity-gain output compensation** — see Normalisation above.
+//! 3. **Nyquist omitted** — the polar buffer has `fft_size / 2` bins, so the
+//!    Nyquist bin is not represented in the callback and is zeroed on
+//!    synthesis.
 
 use std::sync::Arc;
 
@@ -57,11 +73,22 @@ struct StftInstance {
 
 // ── SpectralEngine ──────────────────────────────────────────────────────
 
+/// Extra synthesis-side scaling for the DC bin. The single-sided `2/N`
+/// forward scale doubles DC (there is no mirrored conjugate bin at index 0);
+/// scaling `ifft_buf[0]` by `1/2` on the synthesis side (equivalent to a
+/// `1/N` forward scale for DC only) yields unity steady-state DC gain.
+/// Applied after the callback so the polar magnitude the callback sees is
+/// untouched.
+const DC_BIN_SYNTHESIS_SCALE: f32 = 0.5;
+
 pub struct SpectralEngine {
     fft_size: usize,
     half_size: usize,
     hop_size: usize,
     window: Vec<f32>,
+    /// Output-side compensation `fft_size / (overlap_count * Σw²)` applied
+    /// after the synthesis window so the identity callback has unity gain.
+    output_compensation: f32,
     num_channels: usize,
     fft_fwd: Arc<dyn Fft<f32>>,
     fft_inv: Arc<dyn Fft<f32>>,
@@ -74,12 +101,17 @@ impl SpectralEngine {
         assert!(config.fft_size.is_power_of_two());
         assert!(config.fft_size >= 128 && config.fft_size <= 16384);
         assert!(config.overlap_count >= 1 && config.overlap_count <= 8);
-        assert!(config.fft_size % config.overlap_count == 0);
+        assert!(config.fft_size.is_multiple_of(config.overlap_count));
 
         let fft_size = config.fft_size;
         let half_size = fft_size / 2;
         let hop_size = fft_size / config.overlap_count;
         let window = config.window.generate(fft_size);
+        // Double-windowed OLA sums `overlap_count` overlapping `w²` frames;
+        // its average gain is `overlap_count * Σw² / N`.
+        let sum_w_squared: f32 = window.iter().map(|w| w * w).sum();
+        let output_compensation =
+            fft_size as f32 / (config.overlap_count as f32 * sum_w_squared.max(f32::MIN_POSITIVE));
 
         let mut planner = FftPlanner::<f32>::new();
         let fft_fwd = planner.plan_fft_forward(fft_size);
@@ -114,6 +146,7 @@ impl SpectralEngine {
             half_size,
             hop_size,
             window,
+            output_compensation,
             num_channels,
             fft_fwd,
             fft_inv,
@@ -121,11 +154,13 @@ impl SpectralEngine {
         }
     }
 
-    /// Reports `fft_size + hop_size`, matching the C++ plugins
-    /// (SpectralAudioPlugin reports `fftSize + hopSize`).
+    /// True signal delay of the overlap-add pipeline: `fft_size` samples (an
+    /// impulse placed at the input appears at the output after exactly one
+    /// FFT frame). Verified by the impulse probes in the Spectral Gate and
+    /// Frequency Shift tests.
     #[inline]
     pub fn latency_samples(&self) -> usize {
-        self.fft_size + self.hop_size
+        self.fft_size
     }
 
     #[inline]
@@ -174,6 +209,14 @@ impl SpectralEngine {
         // the callback receives the instance identity for modules (like
         // Phase Lock) that keep per-instance state.
         let fft_size = self.fft_size;
+        let frame_ctx = FrameContext {
+            fft_fwd: &*self.fft_fwd,
+            fft_inv: &*self.fft_inv,
+            window: &self.window,
+            fft_size,
+            half_size: self.half_size,
+            output_compensation: self.output_compensation,
+        };
 
         for chan in 0..self.num_channels {
             let block_size = input[chan].len();
@@ -197,9 +240,7 @@ impl SpectralEngine {
 
                     inst.offset += 1;
                     if inst.offset >= fft_size {
-                        process_instance(inst, chan, overlap_idx, &*self.fft_fwd,
-                            &*self.fft_inv, &self.window, fft_size, self.half_size,
-                            callback);
+                        process_instance(inst, chan, overlap_idx, &frame_ctx, callback);
                         inst.offset = 0;
                     }
                 }
@@ -208,24 +249,40 @@ impl SpectralEngine {
     }
 }
 
+/// Immutable per-engine state needed to process one STFT frame.
+#[derive(Clone, Copy)]
+struct FrameContext<'a> {
+    fft_fwd: &'a dyn Fft<f32>,
+    fft_inv: &'a dyn Fft<f32>,
+    window: &'a [f32],
+    fft_size: usize,
+    half_size: usize,
+    output_compensation: f32,
+}
+
 /// Process one STFT frame for a single overlap instance.
 /// Matches StandardFFTProcessor::process when offset >= fftSize.
 fn process_instance<F>(
     inst: &mut StftInstance,
     chan: usize,
     overlap_idx: usize,
-    fft_fwd: &dyn Fft<f32>,
-    fft_inv: &dyn Fft<f32>,
-    window: &[f32],
-    fft_size: usize,
-    half_size: usize,
+    ctx: &FrameContext<'_>,
     callback: &mut F,
 ) where
     F: FnMut(usize, usize, usize, &mut [Polar]),
 {
+    let FrameContext {
+        fft_fwd,
+        fft_inv,
+        window,
+        fft_size,
+        half_size,
+        output_compensation,
+    } = *ctx;
+
     // ① applyWindow (line 24)
-    for i in 0..fft_size {
-        inst.input_buf[i] *= window[i];
+    for (sample, &w) in inst.input_buf.iter_mut().zip(window.iter()).take(fft_size) {
+        *sample *= w;
     }
 
     // ② float2Cpx (line 28)
@@ -261,6 +318,12 @@ fn process_instance<F>(
 
     // ⑧ m_ifftin[0] = 0.f  — DEVIATION: omitted (see module doc)
 
+    // DC correction, synthesis side only: bin 0 carries no mirrored
+    // conjugate bin, so `2/N` forward scaling would make DC twice as loud
+    // as every other bin. Scaling it back by 1/2 here (after the callback,
+    // so callback-visible magnitudes are unchanged) yields unity DC gain.
+    inst.ifft_buf[0] *= DC_BIN_SYNTHESIS_SCALE;
+
     // ⑨ Inverse FFT (line 40) — kissfft inverse is unscaled, rustfft too
     fft_inv.process_with_scratch(&mut inst.ifft_buf, &mut inst.scratch_inv);
 
@@ -270,7 +333,13 @@ fn process_instance<F>(
     }
 
     // ⑪ Synthesis window (line 43)
-    for i in 0..fft_size {
-        inst.output_buf[i] *= window[i];
+    for (sample, &w) in inst.output_buf.iter_mut().zip(window.iter()).take(fft_size) {
+        *sample *= w;
+    }
+
+    // ⑫ Output-side unity-gain compensation (see module doc). Leaves the
+    // forward 2/N scaling and callback-visible polar magnitudes untouched.
+    for sample in inst.output_buf.iter_mut() {
+        *sample *= output_compensation;
     }
 }

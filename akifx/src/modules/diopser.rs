@@ -476,10 +476,15 @@ mod tests {
         // Correlate output with sin(ωt) and cos(ωt) at the test frequency
         let mut corr_sin = 0.0_f32;
         let mut corr_cos = 0.0_f32;
-        for i in skip..num_samples {
+        for (i, &sample) in left
+            .iter()
+            .enumerate()
+            .take(num_samples)
+            .skip(skip)
+        {
             let phase = 2.0 * consts::PI * test_freq * i as f32 / sample_rate;
-            corr_sin += left[i] * phase.sin();
-            corr_cos += left[i] * phase.cos();
+            corr_sin += sample * phase.sin();
+            corr_cos += sample * phase.cos();
         }
         let n = (num_samples - skip) as f32;
         corr_sin /= n;

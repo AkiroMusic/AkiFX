@@ -1,13 +1,14 @@
-//! Aki "Aurora Glass" design tokens for the AkiFX egui GUI.
+//! Aki design tokens for the AkiFX egui GUI (active pack: Mint Fresh).
 //!
 //! Every color in the UI comes from a [`ColorPack`] — one theme is one struct
-//! ([`AURORA_DUSK`]), and component code never hardcodes a color. Fonts follow
-//! the three-family Aki system: Plus Jakarta Sans (UI), Fraunces 72pt
-//! (display/brand), IBM Plex Mono (readouts); Noto Sans SC stays as the CJK
+//! ([`MINT_FRESH`]), and component code never hardcodes a color. Fonts follow
+//! the four-family Aki system: Plus Jakarta Sans (UI), Fraunces 72pt
+//! (display/brand), IBM Plex Mono (readouts), and Noto Sans SC as the CJK
 //! fallback. All embedded fonts are OFL-licensed (`assets/fonts/OFL-*.txt`).
 
-#[cfg_attr(test, allow(unused_imports))]
-use nih_plug_egui::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, RichText, Stroke, StrokeKind, Vec2};
+#[cfg(not(test))]
+use nih_plug_egui::egui::FontData;
+use nih_plug_egui::egui::{self, Color32, CornerRadius, FontDefinitions, FontFamily, Rect, RichText, Stroke, StrokeKind, Vec2};
 use std::sync::atomic::Ordering;
 
 // ---------------------------------------------------------------------------
@@ -19,17 +20,14 @@ pub mod radius {
     pub const SM: f32 = 10.0;
     pub const MD: f32 = 16.0;
     pub const LG: f32 = 24.0;
-    pub const XL: f32 = 32.0;
 }
 
 /// Spacing scale (px).
 pub mod space {
-    pub const S1: f32 = 4.0;
     pub const S2: f32 = 8.0;
     pub const S3: f32 = 12.0;
     pub const S4: f32 = 16.0;
     pub const S6: f32 = 24.0;
-    pub const S8: f32 = 32.0;
 }
 
 // ---------------------------------------------------------------------------
@@ -40,6 +38,8 @@ pub mod space {
 /// base surfaces, three text levels, accents, the three-color gradient ramp,
 /// aurora glow intensities, and the glass material tokens.
 pub struct ColorPack {
+    // Read by the theme tests (name and WCAG token checks), no runtime reader.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: &'static str,
     /// True for dark packs (light packs would need darkened ramp for text).
     pub dark: bool,
@@ -66,6 +66,8 @@ pub struct ColorPack {
     pub accent_tertiary: Color32,
 
     // Status
+    // Read by the theme tests (WCAG token checks), no runtime reader.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub success: Color32,
     pub error: Color32,
     pub warning: Color32,
@@ -106,21 +108,23 @@ pub static MINT_FRESH: ColorPack = ColorPack {
     surface_1: Color32::from_rgb(0xF4, 0xF8, 0xF0),
     surface_2: Color32::from_rgb(0xDC, 0xE7, 0xDA),
     surface_contrast: Color32::from_rgb(0x22, 0x36, 0x2A),
-    border: Color32::from_rgb(0xC9, 0xD8, 0xC6),
+    border: Color32::from_rgb(0x6E, 0x84, 0x74),
 
+    // Text levels tuned to WCAG AA (≥ 4.5:1) on the glass card, strip and
+    // surface_2 backgrounds; see the contrast tests at the bottom of the file.
     text_primary: Color32::from_rgb(0x2F, 0x4A, 0x3A),
-    text_secondary: Color32::from_rgb(0x6B, 0x72, 0x68),
-    text_tertiary: Color32::from_rgb(0x98, 0xA6, 0x9A),
+    text_secondary: Color32::from_rgb(0x4F, 0x5B, 0x51),
+    text_tertiary: Color32::from_rgb(0x57, 0x64, 0x5A),
     text_on_contrast: Color32::from_rgb(0xE8, 0xF0, 0xE5),
 
     accent: Color32::from_rgb(0x3D, 0x62, 0x4C),
     accent_hover: Color32::from_rgb(0x32, 0x51, 0x3F),
-    accent_secondary: Color32::from_rgb(0x8F, 0xA8, 0x9A),
+    accent_secondary: Color32::from_rgb(0x40, 0x6A, 0x55),
     accent_tertiary: Color32::from_rgb(0xD9, 0xA3, 0x8E),
 
-    success: Color32::from_rgb(0x4E, 0x8F, 0x68),
-    error: Color32::from_rgb(0xC4, 0x58, 0x4E),
-    warning: Color32::from_rgb(0xC0, 0x8A, 0x3D),
+    success: Color32::from_rgb(0x35, 0x70, 0x4D),
+    error: Color32::from_rgb(0xD5, 0x57, 0x4D),
+    warning: Color32::from_rgb(0x7E, 0x53, 0x10),
 
     grad_a: Color32::from_rgb(0x8F, 0xA8, 0x9A),
     grad_b: Color32::from_rgb(0xA3, 0xC4, 0xA9),
@@ -268,6 +272,64 @@ fn zs(size: f32) -> f32 {
     size * font_zoom()
 }
 
+/// Scale a design-point dimension by the current UI zoom (fonts and layout
+/// geometry share this single factor so panels never clip their text).
+pub fn scaled(size: f32) -> f32 {
+    zs(size)
+}
+
+/// Size (in points) of the bottom-right resize corner painted by
+/// `ResizableWindow`. `render_footer` reserves this much space before the
+/// right-hand About / zoom cluster so the corner never overlaps a control.
+pub const RESIZE_CORNER_SIZE: f32 = 26.0;
+
+/// Unfilled track / rail color for sliders and the peak-meter trough:
+/// dark enough that the accent fill reads as clearly distinct from it
+/// (>= 3:1) and the neutral tick / primary text stay readable on it.
+pub fn rail_trough() -> Color32 {
+    let p = pal();
+    mix(p.surface_2, p.border, 0.45)
+}
+
+/// Meter fill above 0 dB (hot): a deepened error red that stays visible on
+/// the light trough (>= 3:1) while reading as clipping.
+pub fn meter_hot() -> Color32 {
+    let p = pal();
+    mix(p.error, p.surface_contrast, 0.40)
+}
+
+/// Outlined reference mark (0 dB / neutral anchor): dark outer stroke with
+/// a light inner core, so the mark stays visible against the light trough
+/// (outer vs trough) and against the dark accent/hot fill (inner vs fill)
+/// when the bar passes through it.
+pub fn reference_tick(painter: &egui::Painter, x: f32, y0: f32, y1: f32, width: f32) {
+    let p = pal();
+    painter.line_segment(
+        [egui::pos2(x, y0), egui::pos2(x, y1)],
+        Stroke::new(width, p.text_primary),
+    );
+    let inner = (width * 0.42).max(1.25);
+    painter.line_segment(
+        [
+            egui::pos2(x, y0 + inner * 0.5),
+            egui::pos2(x, y1 - inner * 0.5),
+        ],
+        Stroke::new(inner, p.surface_1),
+    );
+}
+
+/// High-contrast keyboard focus ring (2px accent outline outside `rect`).
+/// Accent (#3D624C) has ≥ 4.5:1 contrast on every light surface token.
+pub fn focus_ring(painter: &egui::Painter, rect: Rect, corner: CornerRadius) {
+    let p = pal();
+    painter.rect_stroke(
+        rect.expand(1.5),
+        corner,
+        Stroke::new(2.0, p.accent),
+        StrokeKind::Outside,
+    );
+}
+
 /// UI body — Plus Jakarta Sans Regular.
 pub fn body(size: f32) -> egui::FontId {
     egui::FontId::new(zs(size), FontFamily::Name("sans".into()))
@@ -365,9 +427,9 @@ pub fn configure_visuals(ctx: &egui::Context) {
     v.window_shadow = card_shadow();
     v.window_stroke = Stroke::new(1.0, p.liquid_border);
 
-    // A drag grip you can actually find and grab (baseview windows resize
-    // through the plugin API corner, not the OS frame)
-    v.resize_corner_size = 26.0;
+    // Window corner / resize grip — also read by the footer to keep its
+    // controls clear of the resize corner.
+    v.resize_corner_size = RESIZE_CORNER_SIZE;
 
     ctx.set_visuals(v);
     apply_text_styles(ctx);
@@ -375,14 +437,40 @@ pub fn configure_visuals(ctx: &egui::Context) {
 
 /// Text styles per the design-system size ladder. Re-applied when the zoom
 /// level changes (baseview ignores `pixels_per_point`, so zoom = font sizes).
+/// Spacing follows the same zoom factor so scaled copy never collides.
 pub fn apply_text_styles(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = Vec2::new(8.0, 3.0) * font_zoom();
+    style.spacing.scroll = scroll_style();
     style.text_styles.insert(egui::TextStyle::Body, body(14.0));
     style.text_styles.insert(egui::TextStyle::Button, sans_medium(14.0));
     style.text_styles.insert(egui::TextStyle::Heading, heading(22.0));
     style.text_styles.insert(egui::TextStyle::Small, body(13.0));
     style.text_styles.insert(egui::TextStyle::Monospace, mono(13.0));
     ctx.set_style(style);
+}
+
+/// Thin floating scroll bar that is visible whenever the content overflows —
+/// even when the pointer is elsewhere — so an overflowing list always shows a
+/// clear "more below" cue instead of silently clipping.
+pub fn scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 10.0,
+        handle_min_length: 16.0,
+        bar_inner_margin: 4.0,
+        bar_outer_margin: 0.0,
+        floating_width: 6.0,
+        // Reserve room for the bar so it never sits on top of row content.
+        floating_allocated_width: 6.0,
+        foreground_color: true,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.6,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +508,7 @@ fn register(fonts: &mut FontDefinitions, id: &str, bytes: &'static [u8]) {
 /// - Noto Sans SC → CJK fallback (appended, so it only serves CJK glyphs)
 ///
 /// Files that fail validation are skipped (egui falls back to built-ins).
+#[cfg_attr(test, allow(unused_mut))]
 pub fn load_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
@@ -510,6 +599,42 @@ pub fn load_fonts(ctx: &egui::Context) {
     apply_text_styles(ctx);
 }
 
+/// Test-only font setup: binds the named families used by the theme to the
+/// built-in default fonts (no multi-MB asset embedded in the test binary) so
+/// headless render tests can lay out the real editor UI.
+#[cfg(test)]
+pub fn load_test_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    for name in [
+        "sans",
+        "sans_medium",
+        "sans_semibold",
+        "display",
+        "display_italic",
+        "mono",
+        "mono_medium",
+        "mono_semibold",
+    ] {
+        // Reuse epaint's bundled default proportional face for every named
+        // family; widths differ from the real fonts but the families resolve.
+        let mut chain = fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        if name.starts_with("mono") {
+            chain = fonts
+                .families
+                .get(&FontFamily::Monospace)
+                .cloned()
+                .unwrap_or_default();
+        }
+        fonts.families.insert(FontFamily::Name(name.into()), chain);
+    }
+    ctx.set_fonts(fonts);
+    configure_visuals(ctx);
+}
+
 // ---------------------------------------------------------------------------
 // UI helpers
 // ---------------------------------------------------------------------------
@@ -518,17 +643,15 @@ pub fn load_fonts(ctx: &egui::Context) {
 /// letter-spacing API, so the 0.14em tracking is approximated by spacing the
 /// capitals with hair spaces.
 pub fn eyebrow(text: &str) -> RichText {
-    RichText::new(spaced_caps(text))
+    RichText::new(eyebrow_text(text))
         .font(sans_semibold(11.0))
         .color(pal().text_tertiary)
 }
 
-/// Eyebrow WITHOUT forced uppercase / hair-space tracking (group headers that
-/// are already humanized).
-pub fn eyebrow_raw(text: &str) -> RichText {
-    RichText::new(text.to_string())
-        .font(sans_semibold(11.0))
-        .color(pal().text_tertiary)
+/// The exact uppercase + hair-space tracked string [`eyebrow`] renders
+/// (exposed so layout code can measure its width).
+pub fn eyebrow_text(text: &str) -> String {
+    spaced_caps(text)
 }
 
 fn spaced_caps(text: &str) -> String {
@@ -547,8 +670,13 @@ fn spaced_caps(text: &str) -> String {
 /// Returns the `Response` — call `.clicked()` on it to toggle.
 pub fn power_toggle(ui: &mut egui::Ui, on: bool) -> egui::Response {
     let p = pal();
-    let desired_size = Vec2::new(52.0, 28.0);
+    let s = font_zoom();
+    let desired_size = Vec2::new(52.0 * s, 28.0 * s);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+
+    if response.has_focus() {
+        focus_ring(ui.painter(), rect, CornerRadius::same(radius::SM as u8));
+    }
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -570,16 +698,19 @@ pub fn power_toggle(ui: &mut egui::Ui, on: bool) -> egui::Response {
         }
 
         // Knob
-        let knob_r = 10.0;
+        let knob_r = 10.0 * s;
         let knob_y = rect.center().y;
         let knob_x = if on {
-            rect.right() - knob_r - 3.0
+            rect.right() - knob_r - 3.0 * s
         } else {
-            rect.left() + knob_r + 3.0
+            rect.left() + knob_r + 3.0 * s
         };
         let knob_center = egui::pos2(knob_x, knob_y);
         let knob_fill = if on { p.accent } else { p.text_tertiary };
         painter.circle_filled(knob_center, knob_r, knob_fill);
+        if response.has_focus() {
+            painter.circle_stroke(knob_center, knob_r + 2.0, Stroke::new(1.0, p.accent));
+        }
     }
 
     response
@@ -588,6 +719,165 @@ pub fn power_toggle(ui: &mut egui::Ui, on: bool) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// WCAG 2.x relative luminance of an opaque sRGB color.
+    fn luminance(c: Color32) -> f32 {
+        let lin = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    fn over(bg: Color32, fg: Color32, alpha: f32) -> Color32 {
+        let t = alpha.clamp(0.0, 1.0);
+        let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        Color32::from_rgb(m(bg.r(), fg.r()), m(bg.g(), fg.g()), m(bg.b(), fg.b()))
+    }
+
+    /// Every surface a body/UI text token is painted on.
+    fn text_surfaces() -> Vec<(&'static str, Color32)> {
+        let p = pal();
+        let glass = over(p.bg_base, Color32::WHITE, 0.55);
+        let strip = over(p.bg_base, Color32::from_rgb(244, 248, 240), 0.68);
+        let state_fill = over(glass, p.accent, 0.10);
+        let pill_fill = over(glass, p.accent, 0.13);
+        vec![
+            ("bg_base", p.bg_base),
+            ("surface_1", p.surface_1),
+            ("surface_2", p.surface_2),
+            ("glass card", glass),
+            ("frosted strip", strip),
+            ("active row", state_fill),
+            ("selected pill", pill_fill),
+        ]
+    }
+
+    #[test]
+    fn text_tokens_meet_wcag_aa_on_all_surfaces() {
+        let p = pal();
+        for (name, fg) in [
+            ("text_primary", p.text_primary),
+            ("text_secondary", p.text_secondary),
+            ("text_tertiary", p.text_tertiary),
+            ("accent", p.accent),
+            ("accent_hover", p.accent_hover),
+            ("accent_secondary", p.accent_secondary),
+            ("warning", p.warning),
+            ("success", p.success),
+        ] {
+            for (surface_name, bg) in text_surfaces() {
+                let ratio = contrast(fg, bg);
+                assert!(
+                    ratio >= 4.5,
+                    "{name} on {surface_name}: contrast {ratio:.2}:1 < 4.5:1"
+                );
+            }
+        }
+        // Warning text on its own 12% engaged-bypass fill.
+        let warn_fill = over(over(p.bg_base, Color32::from_rgb(244, 248, 240), 0.68), p.warning, 0.12);
+        assert!(
+            contrast(p.warning, warn_fill) >= 4.5,
+            "warning on its engaged fill: {:.2}:1",
+            contrast(p.warning, warn_fill)
+        );
+        // Text and indicator tokens on the dark contrast panel (spectrum
+        // view, meter fill / hot region / clip bar).
+        assert!(contrast(p.text_on_contrast, p.surface_contrast) >= 4.5);
+        assert!(contrast(p.grad_b, p.surface_contrast) >= 3.0);
+        assert!(contrast(p.accent_tertiary, p.surface_contrast) >= 3.0);
+        assert!(
+            contrast(p.error, p.surface_contrast) >= 3.0,
+            "error indicator on contrast panel: {:.2}:1",
+            contrast(p.error, p.surface_contrast)
+        );
+    }
+
+    #[test]
+    fn border_and_focus_ring_meet_wcag_non_text_3to1() {
+        let p = pal();
+        for (surface_name, bg) in text_surfaces() {
+            let ratio = contrast(p.border, bg);
+            assert!(
+                ratio >= 3.0,
+                "border on {surface_name}: contrast {ratio:.2}:1 < 3.0:1"
+            );
+        }
+        // Focus ring uses accent against the surfaces it is painted on.
+        for (surface_name, bg) in text_surfaces() {
+            let ratio = contrast(p.accent, bg);
+            assert!(
+                ratio >= 3.0,
+                "focus ring (accent) on {surface_name}: contrast {ratio:.2}:1 < 3.0:1"
+            );
+        }
+    }
+
+    /// Custom rail colours must remain readable:
+    /// - the trough is distinct from the accent fill (>= 3:1),
+    /// - primary text and the reference tick outer stroke stay >= 4.5:1 on it,
+    /// - the meter hot fill is distinct from the trough (>= 3:1) and the
+    ///   light tick core stays >= 3:1 on accent / hot.
+    #[test]
+    fn rail_trough_and_meter_hot_contrast() {
+        let p = pal();
+        let trough = rail_trough();
+        let hot = meter_hot();
+        let glass = over(p.bg_base, Color32::WHITE, 0.55);
+        let strip = over(p.bg_base, Color32::from_rgb(244, 248, 240), 0.68);
+        assert!(
+            contrast(p.accent, trough) >= 3.0,
+            "accent fill vs trough: {:.2}:1",
+            contrast(p.accent, trough)
+        );
+        assert!(
+            contrast(p.text_primary, trough) >= 4.5,
+            "text_primary on trough: {:.2}:1",
+            contrast(p.text_primary, trough)
+        );
+        assert!(
+            contrast(p.surface_1, p.accent) >= 3.0,
+            "light tick core on accent: {:.2}:1",
+            contrast(p.surface_1, p.accent)
+        );
+        assert!(
+            contrast(hot, trough) >= 3.0,
+            "meter hot fill vs trough: {:.2}:1",
+            contrast(hot, trough)
+        );
+        assert!(
+            contrast(p.surface_1, hot) >= 3.0,
+            "light tick core on hot fill: {:.2}:1",
+            contrast(p.surface_1, hot)
+        );
+        assert!(
+            contrast(p.accent, strip) >= 3.0,
+            "accent fill on strip: {:.2}:1",
+            contrast(p.accent, strip)
+        );
+        assert!(
+            contrast(p.accent, glass) >= 3.0,
+            "accent fill on card: {:.2}:1",
+            contrast(p.accent, glass)
+        );
+    }
+
+    #[test]
+    fn text_color_ladder_stays_ordered() {
+        let p = pal();
+        assert!(luminance(p.text_primary) < luminance(p.text_secondary));
+        assert!(luminance(p.text_secondary) <= luminance(p.text_tertiary));
+    }
 
     #[test]
     fn aurora_dusk_tokens_are_distinct() {
@@ -682,6 +972,7 @@ mod tests {
             "IBMPlexMono-Regular.ttf",
             "IBMPlexMono-Medium.ttf",
             "IBMPlexMono-SemiBold.ttf",
+            "NotoSansSC-Regular.otf",
         ];
         for name in expected {
             let path = dir.join(name);
@@ -698,9 +989,20 @@ mod tests {
                 name
             );
         }
-        // OFL licenses ship with the fonts
-        for name in ["OFL-PlusJakartaSans.txt", "OFL-Fraunces.txt", "OFL-IBMPlexMono.txt"] {
-            assert!(dir.join(name).exists(), "{} missing", name);
+        // OFL licenses ship with the fonts: one SIL OFL 1.1 text per family
+        for name in [
+            "OFL-PlusJakartaSans.txt",
+            "OFL-Fraunces.txt",
+            "OFL-IBMPlexMono.txt",
+            "OFL-NotoSansSC.txt",
+        ] {
+            let path = dir.join(name);
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|_| panic!("{name} missing or unreadable"));
+            assert!(
+                text.contains("SIL Open Font License"),
+                "{name} does not contain the SIL Open Font License text"
+            );
         }
         // The font set is exactly the Aki families
         assert!(!dir.join("Inter-Regular.ttf").exists());

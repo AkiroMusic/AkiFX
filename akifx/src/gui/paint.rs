@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(vertices, 34);
         assert_eq!(triangles * 3, segments * 3);
         // Last rim index must equal the first rim index (closed ring)
-        assert_eq!(0 + 32, 32);
+        assert_eq!(vertices - 1, segments + 1);
     }
 
     #[test]

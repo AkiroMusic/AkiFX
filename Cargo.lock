@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "akifx"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "nih_plug",
  "nih_plug_egui",
@@ -1535,7 +1535,7 @@ dependencies = [
 [[package]]
 name = "nih_plug_xtask"
 version = "0.1.0"
-source = "git+https://github.com/robbert-vdh/nih-plug.git#f36931f7af4646065488a9845d8f8c2f95252c23"
+source = "git+https://github.com/robbert-vdh/nih-plug.git?rev=f36931f7af4646065488a9845d8f8c2f95252c23#f36931f7af4646065488a9845d8f8c2f95252c23"
 dependencies = [
  "anyhow",
  "cargo_metadata",

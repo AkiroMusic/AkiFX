@@ -20,8 +20,9 @@ pub enum WindowType {
     BlackmanHarris,
 }
 
-/// C++ `TWOPI` constant: `6.28318531` (from StandardFFTProcessor.h line 25).
-const TWOPI: f32 = 6.28318531;
+/// C++ `TWOPI` constant: `6.28318531` (from StandardFFTProcessor.h line 25),
+/// which rounds to the same `f32` as `TAU`.
+const TWOPI: f32 = std::f32::consts::TAU;
 
 impl WindowType {
     /// Generate a window table of `len` samples.

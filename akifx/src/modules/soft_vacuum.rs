@@ -160,6 +160,24 @@ impl Lanczos3Stage {
         self.down_write_pos = 0;
     }
 
+    /// Reserve scratch for `max_block` input samples (the stage's own
+    /// upsampling factor times the block length). Within already-reserved
+    /// capacity this never allocates.
+    fn preallocate_max_block(&mut self, max_block: usize) {
+        let needed = max_block * self.oversampling_amount;
+        if self.scratch.len() < needed {
+            self.scratch.resize(needed, 0.0);
+        }
+    }
+
+    /// Grow scratch in place to hold `max_block` input samples if needed.
+    fn resize_max_block(&mut self, max_block: usize) {
+        let needed = max_block * self.oversampling_amount;
+        if self.scratch.len() < needed {
+            self.scratch.resize(needed, 0.0);
+        }
+    }
+
     fn effective_latency(&self) -> u32 {
         let uncomp = KERNEL_LATENCY + KERNEL_LATENCY;
         let total = uncomp + self.additional_up_latency;
@@ -246,6 +264,20 @@ impl Lanczos3Oversampler {
     fn reset(&mut self) {
         for s in &mut self.stages {
             s.reset();
+        }
+    }
+
+    /// Pre-allocate every stage's scratch for `max_block` input samples.
+    fn preallocate_max_block(&mut self, max_block: usize) {
+        for s in &mut self.stages {
+            s.preallocate_max_block(max_block);
+        }
+    }
+
+    /// Grow every stage's scratch in place for `max_block` input samples.
+    fn resize_max_block(&mut self, max_block: usize) {
+        for s in &mut self.stages {
+            s.resize_max_block(max_block);
         }
     }
 
@@ -484,13 +516,15 @@ pub struct SoftVacuumModule {
     channels: Vec<ChannelState>,
     scratch: Box<ScratchBuffers>,
     /// Per-block slew work buffers (module-owned so processing doesn't
-    /// allocate on the audio thread).
+    /// allocate on the audio thread). Pre-allocated in `initialize()` to the
+    /// host's max block size (and that × 16 for the upsampled slew).
     slew_buf: Vec<f32>,
     upslew_buf: Vec<f32>,
 }
 
 impl SoftVacuumModule {
     pub fn new(params: Arc<SoftVacuumParams>, bypass: Arc<AtomicBool>) -> Self {
+        let default_upsampled = DEFAULT_MAX_BLOCK_SIZE * MAX_OVERSAMPLING_TIMES;
         Self {
             params,
             bypass,
@@ -498,8 +532,8 @@ impl SoftVacuumModule {
             max_block_size: DEFAULT_MAX_BLOCK_SIZE,
             channels: Vec::new(),
             scratch: Box::new(ScratchBuffers::new(DEFAULT_MAX_BLOCK_SIZE)),
-            slew_buf: Vec::new(),
-            upslew_buf: Vec::new(),
+            slew_buf: Vec::with_capacity(DEFAULT_MAX_BLOCK_SIZE),
+            upslew_buf: Vec::with_capacity(default_upsampled),
         }
     }
 
@@ -510,21 +544,56 @@ impl SoftVacuumModule {
         )
     }
 
-    /// Grow the oversampler and scratch allocations if the host delivers
-    /// blocks larger than what we were initialized with. Recreating the
-    /// oversamplers resets their filter state, but this only runs on a host
-    /// contract violation where the alternative is a panic in the audio
-    /// callback.
+    /// Grow all block-capacity buffers to `block_len` in place (no Vec
+    /// reallocation when the capacity was already reserved by `initialize()`).
+    /// The oversamplers' stage scratch vectors are resized within their
+    /// pre-allocated capacity, the parameter scratch buffers are resized
+    /// (`ScratchBuffers::new` is only used when the host's max block size
+    /// actually grew beyond what we were initialized with).
     fn ensure_block_capacity(&mut self, block_len: usize) {
         if block_len <= self.max_block_size {
             return;
         }
         self.max_block_size = block_len;
         for ch in &mut self.channels {
-            ch.oversampler = Lanczos3Oversampler::new(block_len, MAX_OVERSAMPLING_FACTOR);
-            ch.slew_oversampler = Lanczos3Oversampler::new(block_len, MAX_OVERSAMPLING_FACTOR);
+            ch.oversampler.resize_max_block(block_len);
+            ch.slew_oversampler.resize_max_block(block_len);
         }
-        self.scratch = Box::new(ScratchBuffers::new(block_len));
+        *self.scratch = ScratchBuffers::new(block_len);
+        self.slew_buf.resize(block_len, 0.0);
+        self.upslew_buf
+            .resize(block_len * MAX_OVERSAMPLING_TIMES, 0.0);
+    }
+
+    /// Pre-allocate all block-capacity buffers for `max_block_size` in place
+    /// (only called from `initialize()`). Never shrinks an existing bound:
+    /// a host re-initializing with a smaller max block keeps the larger
+    /// capacity so later blocks up to the original maximum do not allocate.
+    fn preallocate_for_block_size(&mut self, max_block_size: usize) {
+        let max_block_size = max_block_size.max(self.max_block_size);
+        let upsampled_len = max_block_size * MAX_OVERSAMPLING_TIMES;
+        self.max_block_size = max_block_size;
+        for ch in &mut self.channels {
+            ch.oversampler.preallocate_max_block(max_block_size);
+            ch.slew_oversampler.preallocate_max_block(max_block_size);
+        }
+        for buf in [
+            &mut self.scratch.drive,
+            &mut self.scratch.warmth,
+            &mut self.scratch.aura,
+            &mut self.scratch.output_gain,
+            &mut self.scratch.dry_wet_ratio,
+        ] {
+            if buf.len() < upsampled_len {
+                buf.resize(upsampled_len, 0.0);
+            }
+        }
+        if self.slew_buf.len() < max_block_size {
+            self.slew_buf.resize(max_block_size, 0.0);
+        }
+        if self.upslew_buf.len() < upsampled_len {
+            self.upslew_buf.resize(upsampled_len, 0.0);
+        }
     }
 }
 
@@ -547,7 +616,11 @@ impl AkiFxModule for SoftVacuumModule {
         while self.channels.len() < 2 {
             self.channels.push(ChannelState::new(max_block_size));
         }
-        self.ensure_block_capacity(max_block_size);
+        // Pre-allocate every block-capacity buffer (oversampler scratch,
+        // parameter scratch, slew buffers) for the host's max block size and
+        // the 16× oversampled length, so steady-state processing never
+        // allocates.
+        self.preallocate_for_block_size(max_block_size);
         // Seed the smoothers so non-host contexts don't ramp from zero.
         self.params.drive.smoothed.reset(self.params.drive.value());
         self.params.warmth.smoothed.reset(self.params.warmth.value());
@@ -622,9 +695,13 @@ impl AkiFxModule for SoftVacuumModule {
             let block_len = block.len();
 
             // Compute slews at base rate, then upsample the slew signal.
-            // The buffers are module-owned so repeated blocks don't allocate.
-            slew_buf.clear();
-            slew_buf.resize(block_len, 0.0);
+            // The buffers are pre-allocated for the host's max block size
+            // (and ×16) in initialize(), so both `resize` calls only change
+            // the logical length within the pre-reserved capacity and never
+            // allocate in steady state.
+            if slew_buf.len() < block_len {
+                slew_buf.resize(block_len, 0.0);
+            }
             for (i, &s) in block.iter().enumerate() {
                 slew_buf[i] = ch.hard_vacuum.compute_slew(s);
             }
@@ -633,13 +710,17 @@ impl AkiFxModule for SoftVacuumModule {
             // into the slew oversampler's scratch and copy out so the audio
             // oversampler can borrow the channel again below.
             let upsampled_slews: &[f32] = if os_factor == 0 {
-                slew_buf
+                &slew_buf[..block_len]
             } else {
-                let upsampled = ch.slew_oversampler.upsample(slew_buf, os_factor);
-                upslew_buf.clear();
-                upslew_buf.resize(upsampled.len(), 0.0);
-                upslew_buf.copy_from_slice(upsampled);
-                upslew_buf
+                let upsampled =
+                    ch.slew_oversampler
+                        .upsample(&slew_buf[..block_len], os_factor);
+                let up_len = upsampled.len();
+                if upslew_buf.len() < up_len {
+                    upslew_buf.resize(up_len, 0.0);
+                }
+                upslew_buf[..up_len].copy_from_slice(&upsampled[..up_len]);
+                &upslew_buf[..up_len]
             };
 
             // Oversample the audio, apply distortion, downsample

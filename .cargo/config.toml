@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --package xtask --release --"
+
+# Windows release artifacts link the C runtime statically so the standalone,
+# VST3 and CLAP ship without a VCRUNTIME140.dll / api-ms-win-crt-* dependency.
+# Verified with `objdump -p` on the three bundled binaries.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -68,8 +68,6 @@ const NUM_PLANS: usize = MAX_WINDOW_ORDER - MIN_WINDOW_ORDER + 1;
 /// How many audio blocks between GUI spectrum publishes (~display rate).
 const PUBLISH_EVERY_N_BLOCKS: usize = 3;
 
-use analyzer::SpectrumSnapshot;
-
 // ── FFT Plan ───────────────────────────────────────────────────────────────
 
 /// Pre-planned FFT algorithms for a specific window size.
@@ -321,6 +319,10 @@ impl GlobalParams {
 // ── Per-Channel OLA State ─────────────────────────────────────────────────
 
 /// Overlap-add state for a single channel.
+///
+/// Every buffer is pre-allocated for [`MAX_WINDOW_SIZE`] in the constructor,
+/// so a runtime window-size change only resets the first `window_size`
+/// entries and never allocates on the audio thread.
 struct ChannelState {
     input_ring: Vec<f32>,
     output_ring: Vec<f32>,
@@ -328,36 +330,39 @@ struct ChannelState {
     pending: usize,
     frame: Vec<f32>,
     complex_buf: Vec<Complex32>,
+    /// Active logical window size (number of ring entries / frame samples).
+    active_window: usize,
 }
 
 impl ChannelState {
     fn new() -> Self {
         Self {
-            input_ring: Vec::new(),
-            output_ring: Vec::new(),
+            input_ring: vec![0.0; MAX_WINDOW_SIZE],
+            output_ring: vec![0.0; MAX_WINDOW_SIZE],
             write_pos: 0,
             pending: 0,
-            frame: Vec::new(),
-            complex_buf: Vec::new(),
+            frame: vec![0.0; MAX_WINDOW_SIZE],
+            complex_buf: vec![Complex32::default(); MAX_WINDOW_SIZE / 2 + 1],
+            active_window: 0,
         }
     }
 
-    fn resize(&mut self, fft_size: usize) {
-        self.input_ring.resize(fft_size, 0.0);
-        self.output_ring.resize(fft_size, 0.0);
-        self.frame.resize(fft_size, 0.0);
-        self.complex_buf
-            .resize(fft_size / 2 + 1, Complex32::default());
-        self.reset_buffers();
+    /// Switch to a new logical window size without allocating: zero the
+    /// region the new window covers and rewind the ring positions.
+    fn reset_for_window(&mut self, window_size: usize) {
+        self.input_ring[..window_size].fill(0.0);
+        self.output_ring[..window_size].fill(0.0);
+        self.frame[..window_size].fill(0.0);
+        self.complex_buf[..window_size / 2 + 1].fill(Complex32::default());
+        self.write_pos = 0;
+        self.pending = 0;
+        self.active_window = window_size;
     }
 
     fn reset_buffers(&mut self) {
-        for s in &mut self.input_ring {
-            *s = 0.0;
-        }
-        for s in &mut self.output_ring {
-            *s = 0.0;
-        }
+        let n = self.active_window.min(MAX_WINDOW_SIZE);
+        self.input_ring[..n].fill(0.0);
+        self.output_ring[..n].fill(0.0);
         self.write_pos = 0;
         self.pending = 0;
     }
@@ -567,25 +572,32 @@ impl SpectralCompressorModule {
         }
     }
 
-    /// Build Hann window for the given size if needed.
+    /// Build the Hann window for the given size if needed. The table is
+    /// pre-allocated once to [`MAX_WINDOW_SIZE`]; a runtime size change only
+    /// recomputes the first `window_size` entries (no allocation).
     fn ensure_window(&mut self, window_size: usize) {
-        if self.window.len() == window_size {
+        if self.window.len() != MAX_WINDOW_SIZE {
+            self.window.resize(MAX_WINDOW_SIZE, 0.0);
+        }
+        if self.cached_window_size == window_size {
             return;
         }
-        self.window.resize(window_size, 0.0);
         // Symmetric Hann — matches nih_plug's util::window::hann_window.
         let scale = (window_size as f32 - 1.0).recip() * std::f32::consts::TAU;
-        for (i, sample) in self.window.iter_mut().enumerate() {
+        for i in 0..window_size {
             let cos = (i as f32 * scale).cos();
-            *sample = 0.5 - (0.5 * cos);
+            self.window[i] = 0.5 - (0.5 * cos);
         }
         self.cached_window_size = window_size;
     }
 
-    /// Resize buffers for a new window size.
+    /// Resize buffers for a new window size. All backing storage is
+    /// pre-allocated to [`MAX_WINDOW_SIZE`] (and the dry/wet mixer to
+    /// `max_block_size + MAX_WINDOW_SIZE`), so this never allocates in
+    /// steady state and is safe to call from the audio thread.
     fn resize_for_window(&mut self, window_size: usize, max_block_size: usize) {
         for chan in &mut self.channels {
-            chan.resize(window_size);
+            chan.reset_for_window(window_size);
         }
         self.compressor_bank.resize(self.sample_rate, window_size);
         self.compressor_bank.reset();
@@ -621,15 +633,25 @@ impl SpectralCompressorModule {
         let gain_compensation: f32 =
             ((overlap_times as f32 / 4.0) * 1.5).recip() / window_size as f32;
         let input_gain = gain_compensation.sqrt();
-        for (sample, window_sample) in chan.frame.iter_mut().zip(&self.window) {
+        for (sample, window_sample) in chan.frame[..window_size]
+            .iter_mut()
+            .zip(&self.window[..window_size])
+        {
             *sample *= *window_sample * input_gain;
         }
 
-        // Forward FFT. FFT errors indicate a buffer-size contract violation;
-        // skip the frame rather than panicking on the audio thread.
+        // Forward FFT. realfft requires exact slice lengths (window_size,
+        // window_size/2+1), so pass subslices of the pre-allocated buffers.
+        // FFT errors indicate a buffer-size contract violation; skip the
+        // frame rather than panicking on the audio thread.
+        let complex_len = window_size / 2 + 1;
         if plan
             .r2c
-            .process_with_scratch(&mut chan.frame, &mut chan.complex_buf, &mut [])
+            .process_with_scratch(
+                &mut chan.frame[..window_size],
+                &mut chan.complex_buf[..complex_len],
+                &mut [],
+            )
             .is_err()
         {
             return;
@@ -637,7 +659,7 @@ impl SpectralCompressorModule {
 
         // Per-bin compression
         self.compressor_bank.process(
-            &mut chan.complex_buf,
+            &mut chan.complex_buf[..complex_len],
             chan_idx,
             &self.params,
             overlap_times,
@@ -647,7 +669,11 @@ impl SpectralCompressorModule {
         // Inverse FFT
         if plan
             .c2r
-            .process_with_scratch(&mut chan.complex_buf, &mut chan.frame, &mut [])
+            .process_with_scratch(
+                &mut chan.complex_buf[..complex_len],
+                &mut chan.frame[..window_size],
+                &mut [],
+            )
             .is_err()
         {
             return;
@@ -655,7 +681,10 @@ impl SpectralCompressorModule {
 
         // Apply synthesis window + output gain
         let out_gain = output_gain * gain_compensation.sqrt();
-        for (sample, window_sample) in chan.frame.iter_mut().zip(&self.window) {
+        for (sample, window_sample) in chan.frame[..window_size]
+            .iter_mut()
+            .zip(&self.window[..window_size])
+        {
             *sample *= *window_sample * out_gain;
         }
 
@@ -690,6 +719,11 @@ impl AkiFxModule for SpectralCompressorModule {
         self.max_block_size = self.max_block_size.max(max_block_size);
         self.ensure_plans();
 
+        // Pre-allocate the dry/wet delay line for the largest window size so
+        // later window switches never grow it on the audio thread.
+        self.dry_wet_mixer
+            .resize(2, self.max_block_size, MAX_WINDOW_SIZE);
+
         let window_size = self.window_size();
         self.ensure_window(window_size);
         self.resize_for_window(window_size, self.max_block_size);
@@ -723,7 +757,9 @@ impl AkiFxModule for SpectralCompressorModule {
         let first_non_dc_bin =
             (20.0 / ((self.sample_rate / 2.0) / num_bins as f32)).floor() as usize + 1;
 
-        // Handle runtime window size changes
+        // Handle runtime window size changes. All buffers are pre-allocated
+        // for MAX_WINDOW_SIZE, so this path only resets/recomputes in place
+        // and performs no heap allocation on the audio thread.
         if self.cached_window_size != window_size {
             self.ensure_window(window_size);
             if left.len() > self.max_block_size {
@@ -793,15 +829,16 @@ impl AkiFxModule for SpectralCompressorModule {
         }
 
         // Publish the spectrum snapshot at display rate (~30 Hz at 512-sample
-        // blocks / 48 kHz). The audio thread only touches its own scratch
-        // snapshot; the shared holder swap is a short mutex over an Arc.
+        // blocks / 48 kHz). The audio thread writes directly into a
+        // pre-allocated, writer-owned snapshot slot and publishes it with a
+        // single lock-free atomic swap — no heap allocation, no locking.
         self.blocks_since_publish += 1;
         if self.blocks_since_publish >= PUBLISH_EVERY_N_BLOCKS {
             self.blocks_since_publish = 0;
-            let mut snapshot = SpectrumSnapshot::default();
-            self.compressor_bank
-                .fill_spectrum_snapshot(0, &mut snapshot);
-            self.spectrum_view.publish(snapshot);
+            let bank = &self.compressor_bank;
+            self.spectrum_view.publish_with(|snapshot| {
+                bank.fill_spectrum_snapshot(0, snapshot);
+            });
         }
 
         // Mix in dry signal with latency compensation. `next_step` advances
@@ -1116,6 +1153,53 @@ mod tests {
                 output_fresh[i]
             );
         }
+    }
+
+    /// Changing the window size at runtime must not allocate: every channel
+    /// buffer, the compressor bank and the dry/wet mixer are pre-allocated
+    /// for MAX_WINDOW_SIZE in initialize().
+    #[test]
+    fn runtime_window_switch_does_not_allocate() {
+        let mut module = make_module();
+        // Warm up every path once (first block may lazily initialise plans).
+        let mut left = vec![0.1f32; BLOCK];
+        let mut right = vec![-0.1f32; BLOCK];
+        module.process(&mut left, &mut right);
+
+        let (_, allocs) = crate::test_alloc::count_allocations(|| {
+            for &order in &[15usize, 6, 11, 13, 9, 15, 11] {
+                let ws = 1usize << order;
+                module.ensure_window(ws);
+                module.resize_for_window(ws, BLOCK);
+                module.process(&mut left, &mut right);
+            }
+        });
+        assert_eq!(allocs, 0, "window switches on the audio thread must not allocate");
+    }
+
+    /// Spectrum snapshot publication (every third block) is allocation-free
+    /// and lock-free through the pre-allocated triple buffer.
+    #[test]
+    fn spectrum_publish_does_not_allocate() {
+        let mut module = make_module();
+        let mut left = vec![0.1f32; BLOCK];
+        let mut right = vec![-0.1f32; BLOCK];
+        // Warm up: first block builds plans and fills the snapshot slots.
+        for _ in 0..4 {
+            module.process(&mut left, &mut right);
+        }
+        let (_, allocs) = crate::test_alloc::count_allocations(|| {
+            for _ in 0..30 {
+                module.process(&mut left, &mut right);
+            }
+        });
+        assert_eq!(allocs, 0, "spectrum publication must not allocate");
+
+        // The snapshot still reaches the GUI through latest().
+        let snapshot = module.spectrum_view.latest();
+        assert!(!snapshot.magnitudes_db.is_empty(), "snapshot must contain bins");
+        assert_eq!(snapshot.thresholds_db.len(), snapshot.magnitudes_db.len());
+        assert!(snapshot.sample_rate > 0.0);
     }
 
     #[test]

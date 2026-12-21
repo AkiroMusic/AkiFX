@@ -35,10 +35,6 @@ use nih_plug::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-// ── Constants ──────────────────────────────────────────────────────────────
-
-/// Default FFT size for the spectral engine.
-
 // ── Parameters ─────────────────────────────────────────────────────────────
 
 /// Concrete parameter struct for the SpectralGate module.
@@ -197,9 +193,9 @@ impl AkiFxModule for SpectralGateModule {
         &self.bypass
     }
 
-    fn initialize(&mut self, sample_rate: f32, _max_block_size: usize) {
+    fn initialize(&mut self, sample_rate: f32, max_block_size: usize) {
         self.sample_rate = sample_rate;
-        self.core.build_engine();
+        self.core.initialize(max_block_size);
     }
 
     fn reset(&mut self) {
@@ -232,7 +228,7 @@ impl AkiFxModule for SpectralGateModule {
 
                 if tilt_enabled {
                     let tilt = (tilt_raw - 0.5) * 2.0;
-                    for n in 1..num_bins {
+                    for (n, bin) in polar.iter_mut().enumerate().take(num_bins).skip(1) {
                         let frac = n as f32 / num_bins as f32;
                         let high_scale_offset =
                             (frac - 0.5) * 2.0 * gate_high * tilt;
@@ -240,25 +236,25 @@ impl AkiFxModule for SpectralGateModule {
                         let low_scale_offset = high_scale_offset * 0.8;
                         let gate_low_n = gate_low + low_scale_offset;
 
-                        let mag = polar[n].magnitude;
+                        let mag = bin.magnitude;
                         if mag >= gate_high_n {
-                            polar[n].magnitude = mag * strong_scale;
+                            bin.magnitude = mag * strong_scale;
                         } else if mag < gate_low_n {
-                            polar[n].magnitude = mag * weak_scale;
+                            bin.magnitude = mag * weak_scale;
                         } else {
-                            polar[n].magnitude = 0.0;
+                            bin.magnitude = 0.0;
                         }
                         // Phase unchanged (faithful to C++)
                     }
                 } else {
-                    for n in 1..num_bins {
-                        let mag = polar[n].magnitude;
+                    for bin in polar.iter_mut().take(num_bins).skip(1) {
+                        let mag = bin.magnitude;
                         if mag >= gate_high {
-                            polar[n].magnitude = mag * strong_scale;
+                            bin.magnitude = mag * strong_scale;
                         } else if mag < gate_low {
-                            polar[n].magnitude = mag * weak_scale;
+                            bin.magnitude = mag * weak_scale;
                         } else {
-                            polar[n].magnitude = 0.0;
+                            bin.magnitude = 0.0;
                         }
                         // Phase unchanged (faithful to C++)
                     }
@@ -403,11 +399,9 @@ mod tests {
 
         let output = process_signal(&mut module, &input);
 
-        // Output should have a peak at the expected delay position
+        // Output should have a peak at the expected delay position. The
+        // module reports the true signal delay: one FFT frame (fft_size).
         let latency = module.latency_samples() as usize;
-        // True signal delay is fft_size; the reported value adds a
-        // conservative hop (matching the C++ plugins).
-        let latency = latency - crate::modules::spectral_common::SPECTRAL_FFT_SIZE / 4;
         let peak_pos = output[latency..]
             .iter()
             .enumerate()
@@ -599,9 +593,8 @@ mod tests {
         let module = make_module();
         assert_eq!(
             module.latency_samples(),
-            (crate::modules::spectral_common::SPECTRAL_FFT_SIZE
-                + crate::modules::spectral_common::SPECTRAL_FFT_SIZE / 4) as u64,
-            "latency should equal FFT size + hop size"
+            crate::modules::spectral_common::SPECTRAL_FFT_SIZE as u64,
+            "latency should equal the true signal delay (FFT size)"
         );
     }
 

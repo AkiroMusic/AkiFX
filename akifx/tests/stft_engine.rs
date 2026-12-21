@@ -17,9 +17,8 @@ fn identity_reconstruction() {
     };
     let mut engine = SpectralEngine::new(config, 1);
     let latency = engine.latency_samples();
-    // Reported latency is fft_size + hop_size (fft/4), matching the C++
-    // plugins' conservative report; the true signal delay is fft_size.
-    assert_eq!(latency, fft_size + fft_size / 4);
+    // Reported latency is the true signal delay: one FFT frame (fft_size).
+    assert_eq!(latency, fft_size);
     let true_delay = fft_size;
 
     // Feed a smooth signal (low-frequency sine) through identity callback
@@ -38,8 +37,9 @@ fn identity_reconstruction() {
     );
 
     // Compare output to input (output is delayed by the true signal delay,
-    // fft_size — the reported latency adds a conservative hop)
-    // output[n] ≈ gain * input[n - true_delay]
+    // fft_size). output[n] ≈ 1.0 * input[n - true_delay] at absolute unity
+    // gain: the engine's output-side compensation makes the identity callback
+    // gain 1.000 with no pre-division.
     let trim_start = true_delay;
     let trim_end = output.len() - fft_size;
     if trim_start >= trim_end {
@@ -56,11 +56,16 @@ fn identity_reconstruction() {
     }
 
     let gain = rms_out / rms_in;
+    assert!(
+        (gain - 1.0).abs() < 0.01,
+        "Identity STFT absolute gain {} should be 1.000 ± 0.01",
+        gain
+    );
 
-    // RMSE of gain-normalized output vs input
+    // Latency-aligned RMSE of the output vs input (no gain pre-division).
     let mut sse = 0.0f32;
     for (a, b) in out_slice.iter().zip(in_slice.iter()) {
-        let diff = a / gain - b;
+        let diff = a - b;
         sse += diff * diff;
     }
     let rmse = (sse / out_slice.len() as f32).sqrt();
@@ -156,8 +161,9 @@ fn sine_440hz_correlation() {
         sample_offset += block_size;
     }
 
-    // True signal delay is fft_size (reported latency adds a hop)
-    let trim = latency - fft_size / 4 + fft_size;
+    // Reported latency is the true signal delay (fft_size).
+    assert_eq!(latency, fft_size);
+    let trim = latency + fft_size;
     let end = all_output.len().saturating_sub(fft_size);
     if trim >= end {
         return;
@@ -166,7 +172,7 @@ fn sine_440hz_correlation() {
 
     let ref_signal: Vec<f32> = (0..out_slice.len())
         .map(|i| {
-            let t = (trim + i - (latency - fft_size / 4)) as f32 / sample_rate;
+            let t = (trim + i - latency) as f32 / sample_rate;
             (2.0 * std::f32::consts::PI * freq * t).sin()
         })
         .collect();

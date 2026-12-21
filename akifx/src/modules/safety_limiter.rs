@@ -499,14 +499,19 @@ mod tests {
         // Check the last portion — should be near passthrough
         let check_start = fadeout_samples;
         let check_end = quiet_input.len();
-        for i in check_start..check_end {
-            let diff = (quiet_input[i] - test_signal_level).abs();
+        for (i, &sample) in quiet_input
+            .iter()
+            .enumerate()
+            .take(check_end)
+            .skip(check_start)
+        {
+            let diff = (sample - test_signal_level).abs();
             assert!(
                 diff < 0.01,
                 "Sample {} after fadeout: input {} -> output {} (diff {})",
                 i,
                 test_signal_level,
-                quiet_input[i],
+                sample,
                 diff
             );
         }

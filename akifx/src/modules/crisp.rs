@@ -101,6 +101,11 @@ pub enum Mode {
 }
 
 /// Controls how to handle stereo input.
+///
+/// Default is [`StereoMode::Stereo`]: the two channels intentionally use
+/// independent noise sources, so identical L/R inputs produce deliberately
+/// different L/R outputs (the exciter is a per-channel decorrelator by
+/// design). `Mono` feeds both channels the same noise.
 #[derive(Enum, Debug, PartialEq, Clone, Copy)]
 pub enum StereoMode {
     /// Use the same noise for both channels.

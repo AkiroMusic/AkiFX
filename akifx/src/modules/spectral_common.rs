@@ -44,6 +44,15 @@ impl SpectralFxCore {
         self.engine = Some(SpectralEngine::new(config, 2));
     }
 
+    /// Build the engine and pre-allocate the dry buffers for blocks up to
+    /// `max_block_size` samples. Call from the host's `initialize()` so the
+    /// audio thread never grows these buffers in steady state.
+    pub fn initialize(&mut self, max_block_size: usize) {
+        self.build_engine();
+        self.dry_buf_l.resize(max_block_size, 0.0);
+        self.dry_buf_r.resize(max_block_size, 0.0);
+    }
+
     pub fn build_if_missing(&mut self) {
         if self.engine.is_none() {
             self.build_engine();
@@ -94,6 +103,11 @@ impl SpectralFxCore {
         );
     }
 
+    /// Grow the dry buffers if a block exceeds the pre-allocated capacity.
+    /// In steady state the buffers are sized by `initialize(max_block_size)`
+    /// and this is a no-op; the resize only runs if the host violates its
+    /// own max-block-size contract (or if `initialize()` was never called)
+    /// and exists to avoid panicking in the audio callback.
     fn ensure_dry_buffers(&mut self, block_size: usize) {
         if self.dry_buf_l.len() < block_size {
             self.dry_buf_l.resize(block_size, 0.0);
