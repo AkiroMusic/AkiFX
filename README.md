@@ -1,6 +1,5 @@
 # AkiFX
 
-[![Website](https://img.shields.io/badge/site-akiromusic.github.io-6D82FF)](https://akiromusic.github.io/AkiFX/)
 [![Release](https://img.shields.io/github/v/release/AkiroMusic/AkiFX?style=flat-square&label=release&color=3D624C)](https://github.com/AkiroMusic/AkiFX/releases/latest)
 [![License](https://img.shields.io/badge/license-GPL--3.0-6D82FF)](LICENSE)
 
@@ -171,7 +170,6 @@ AkiFX is licensed under the **[GNU GPLv3](LICENSE)** (required by the VST3 bindi
 
 # AkiFX（中文说明）
 
-[![Website](https://img.shields.io/badge/site-akiromusic.github.io-6D82FF)](https://akiromusic.github.io/AkiFX/)
 [![Release](https://img.shields.io/github/v/release/AkiroMusic/AkiFX?style=flat-square&label=release&color=3D624C)](https://github.com/AkiroMusic/AkiFX/releases/latest)
 [![License](https://img.shields.io/badge/license-GPL--3.0-6D82FF)](LICENSE)
 
